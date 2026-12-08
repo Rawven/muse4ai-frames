@@ -1,5 +1,5 @@
 import { BRAND } from "../brand";
-import { DURATION_MAX_S, DURATION_MIN_S, REF_MAX_PER_JOB } from "../constants";
+import { CHARACTERS_MAX, DURATION_MAX_S, DURATION_MIN_S, REF_MAX_PER_JOB } from "../constants";
 import { API_LIST_MAX, API_WAIT_MAX_S, MCP_LEGACY_VERSIONS, MCP_MODERN_VERSIONS } from "./constants";
 import { scopeAllows } from "./scope";
 import { STAFF_TOOL_NAMES, STAFF_TOOLS } from "./staffTools";
@@ -118,6 +118,23 @@ export const TOOLS: ToolDef[] = [
         duration_seconds: { type: "integer", minimum: DURATION_MIN_S, maximum: DURATION_MAX_S, description: "Requested video length in seconds (video only). It is stated in the message sent to Muse; Muse decides the final length." },
         execution_path: { type: "string", enum: ["auto", "http", "ui"], default: "auto", description: "Demand one execution path: \"http\" = the direct channel only, \"ui\" = the Muse web page only. The job is never silently sent on the other path: a demanded path that cannot take the job is refused at creation, and if the direct channel is switched off while the job waits, the job fails with the reason on its record. Use \"http\" to keep a job off the web page (the page path can park a job in needs_review). Default \"auto\" = the account's own mode decides." },
         aspect_ratio: { type: "string", enum: ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"], description: "Requested video aspect ratio (video only). It is stated in the message sent to Muse — there is no structured size input, so Muse decides the final size; without it Muse's default comes back." },
+        characters: {
+          type: "array",
+          minItems: 1,
+          maxItems: CHARACTERS_MAX,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["name"],
+            properties: {
+              name: { type: "string", description: "The character's name as the message should call them." },
+              reference_id: { type: "string", description: "Optional: an uploaded image (POST /v1/references) that IS this character. It is attached after the job's own references, in array order, and the message binds the character to that attachment position." },
+              appearance: { type: "string", description: "Optional: the appearance rule for this character (e.g. \"voice only, never on screen\"). Required when there is no reference_id. Default for a pictured character: whenever they appear it must be this exact person." },
+            },
+          },
+          description: "Character table (video only): who may appear in the video, as whom, under which rule. Each character is named explicitly in the message sent to Muse — a template-layer directive like duration_seconds, so it guarantees the roles are stated, not that Muse never breaks them.",
+        },
+        pov_lock: { type: "boolean", description: "POV discipline (video only): the message states that the camera is the protagonist's eyes — the protagonist's body and face never appear, no third-person cut, no other person on screen." },
         repeat: { type: "integer", minimum: 1, maximum: 4, default: 1, description: "Number of separate jobs with the same prompt." },
         account: { type: "string", description: "Muse account alias to use, or 'auto' (default)." },
         site: {

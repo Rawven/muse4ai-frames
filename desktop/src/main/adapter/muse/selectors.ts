@@ -1,4 +1,4 @@
-import type { JobKind, JobMode } from "../../../shared/types";
+import type { JobCharacter, JobKind, JobMode } from "../../../shared/types";
 export { buildMuseExtendMessage, MUSE_EXTEND_TEMPLATE_VERSION } from "../../../shared/museExtend";
 
 // The ONLY place that knows Muse's web URLs, selectors, texts and prompt templates (AGENTS.md).
@@ -103,8 +103,59 @@ const ASPECT_ORIENTATION: Record<string, string> = {
   "2:3": "portrait",
 };
 
+/** One character as the message names them: `attachment` is the 1-based position of their picture, null = words only. */
+export interface CharacterDirective {
+  name: string;
+  appearance: string | null;
+  attachment: number | null;
+}
+
+/**
+ * Resolve stored characters to message directives. Character pictures are stored AFTER the job's own references
+ * (frames first, then references, then characters in array order), so a pictured character's position counts back
+ * from the end of the attachment list; a character without a picture takes no attachment slot.
+ */
+export function characterDirectives(characters: JobCharacter[] | null | undefined, totalAttachments: number): CharacterDirective[] {
+  if (!characters?.length) return [];
+  const pictured = characters.filter((c) => c.referenceId).length;
+  let seen = 0;
+  return characters.map((c) => {
+    if (!c.referenceId) return { name: c.name, appearance: c.appearance, attachment: null };
+    seen += 1;
+    return { name: c.name, appearance: c.appearance, attachment: totalAttachments - pictured + seen };
+  });
+}
+
+/** The rule a pictured character gets when the caller named no appearance rule of their own. */
+const DEFAULT_CHARACTER_RULE = "whenever this character appears on screen it must be this exact person — do not generate any other person in their place";
+
+/**
+ * The character paragraph of a video message: every named character gets one explicit line — pictured characters
+ * are bound to their attachment position, picture-less characters are a words-only rule (e.g. a voice that must
+ * never appear). Like the duration and the aspect ratio this is a template-layer directive: a turn is text +
+ * attachments, so naming each attachment's role is the only channel there is. Empty when no character is named,
+ * so messages without characters stay byte-identical.
+ */
+function characterBlock(characters: CharacterDirective[] | null | undefined): string {
+  if (!characters?.length) return "";
+  return characters
+    .map((c) => {
+      const rule = c.appearance ?? DEFAULT_CHARACTER_RULE;
+      const line = c.attachment ? `Attached image ${c.attachment} is ${c.name}: ${rule}` : `${c.name}: ${rule}`;
+      return /[.!?…。]$/.test(line) ? ` ${line}` : ` ${line}.`;
+    })
+    .join("");
+}
+
+/** The POV discipline paragraph (`pov_lock`): the camera is the protagonist's eyes, nobody steps into frame. */
+function povBlock(povLock: boolean | null | undefined): string {
+  return povLock
+    ? " Point-of-view lock: the camera is the protagonist's eyes — the protagonist's body and face must never appear in any frame, the video must never cut to a third-person view, and no other person may appear on screen."
+    : "";
+}
+
 /** Muse picks the mode from the message itself (no mode buttons). */
-export function buildMessage(kind: JobKind, mode: JobMode, prompt: string, referenceMedia?: "image" | "video", durationSeconds?: number | null, aspectRatio?: string | null): string {
+export function buildMessage(kind: JobKind, mode: JobMode, prompt: string, referenceMedia?: "image" | "video", durationSeconds?: number | null, aspectRatio?: string | null, characters?: CharacterDirective[] | null, povLock?: boolean | null): string {
   // First/last-frame transition. Neither path (direct channel nor UI) has a structured frame input — a turn is
   // text + attachments — so the two frames' roles are stated as an explicit directive: the attachments arrive in
   // role order (first frame first, last frame second) and the wording forbids the reference-group reading that
@@ -112,17 +163,21 @@ export function buildMessage(kind: JobKind, mode: JobMode, prompt: string, refer
   if (kind === "video" && mode === "frames") {
     const duration = durationSeconds ? ` The video must be exactly ${durationSeconds} seconds long.` : "";
     const aspect = aspectRatio ? ` The video must have an aspect ratio of ${aspectRatio} (${ASPECT_ORIENTATION[aspectRatio] ?? aspectRatio}).` : "";
-    return `Generate a short video using the first-frame/last-frame transition (start/end frame mode): the FIRST attached image is the opening frame of the video and the SECOND attached image is the closing frame. Start the video exactly on the first attached image and end it exactly on the second attached image, interpolating the motion smoothly between the two. Use the video model's start-frame and end-frame inputs for these two images in these roles — do not treat them as ordinary reference images, do not swap their order, and do not end on any other image.${duration}${aspect} ${prompt}`;
+    const cast = characterBlock(characters);
+    const pov = povBlock(povLock);
+    return `Generate a short video using the first-frame/last-frame transition (start/end frame mode): the FIRST attached image is the opening frame of the video and the SECOND attached image is the closing frame. Start the video exactly on the first attached image and end it exactly on the second attached image, interpolating the motion smoothly between the two. Use the video model's start-frame and end-frame inputs for these two images in these roles — do not treat them as ordinary reference images, do not swap their order, and do not end on any other image.${duration}${aspect}${cast}${pov} ${prompt}`;
   }
   const duration = kind === "video" && durationSeconds ? ` The video must be exactly ${durationSeconds} seconds long.` : "";
   // The aspect ratio is a template-layer request like the duration: neither path has a structured size input,
   // so the wanted shape is stated in the message. With no ratio requested the templates stay byte-identical.
   const aspect = kind === "video" && aspectRatio ? ` The video must have an aspect ratio of ${aspectRatio} (${ASPECT_ORIENTATION[aspectRatio] ?? aspectRatio}).` : "";
-  if (kind === "video" && mode === "reference" && referenceMedia === "video") return `Edit the attached video according to this request and return the edited MP4 video, not a still image. Use the uploaded video as the source, not a newly imagined scene: ${prompt}${duration}${aspect}`;
+  const cast = kind === "video" ? characterBlock(characters) : "";
+  const pov = kind === "video" ? povBlock(povLock) : "";
+  if (kind === "video" && mode === "reference" && referenceMedia === "video") return `Edit the attached video according to this request and return the edited MP4 video, not a still image. Use the uploaded video as the source, not a newly imagined scene: ${prompt}${duration}${aspect}${cast}${pov}`;
   if (kind === "image" && mode === "text") return `Generate an image: ${prompt}`;
   if (kind === "image" && mode === "reference") return `Edit the attached image: ${prompt}`;
-  if (kind === "video" && mode === "text") return `Generate a short video: ${prompt}${duration}${aspect}`;
-  return `Animate the attached image into a short video, using it as the first frame: ${prompt}${duration}${aspect}`;
+  if (kind === "video" && mode === "text") return `Generate a short video: ${prompt}${duration}${aspect}${cast}${pov}`;
+  return `Animate the attached image into a short video, using it as the first frame: ${prompt}${duration}${aspect}${cast}${pov}`;
 }
 
 export const CHROME_UA = (chromeVersion: string) =>

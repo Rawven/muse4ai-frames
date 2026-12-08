@@ -59,6 +59,7 @@ import type {
   ErrorClass,
   ExtendChain,
   ExtendMode,
+  JobCharacter,
   JobKind,
   JobMode,
   JobState,
@@ -1000,6 +1001,8 @@ export class Coordinator {
       prompt: job.prompt,
       durationSeconds: job.durationSeconds,
       aspectRatio: job.aspectRatio,
+      characters: job.characters,
+      povLock: job.povLock,
       referencePaths: job.referenceIds.map((id) => this.repo.getRef(id)?.path).filter((p): p is string => !!p),
       referenceMedia: job.referenceIds.some((id) => this.repo.getRef(id)?.mime === "video/mp4") ? "video" as const : "image" as const,
     };
@@ -1834,6 +1837,10 @@ export class Coordinator {
     execPref?: ExecMode | null;
     /** Optional caller-set video aspect ratio (API `aspect_ratio`); rendered into the sent message. */
     aspectRatio?: string | null;
+    /** Optional named characters (API `characters`); pictures are appended after the mode's own references. */
+    characters?: JobCharacter[] | null;
+    /** Optional POV discipline flag (API `pov_lock`); rendered into the sent message. */
+    povLock?: boolean;
     accountPref: string;
     repeat: number;
     clientRequestId: string;
@@ -1862,6 +1869,19 @@ export class Coordinator {
       }
     }
     for (const r of refIds) if (!this.repo.getRef(r)) throw new CommandError("Ảnh tham chiếu không còn");
+    // Characters: each named picture must exist and be an image (a character shown as a video makes no sense),
+    // and it is appended after the mode's own references — that stored order is what the template names roles by.
+    const characters = input.characters ?? null;
+    const charRefIds: string[] = [];
+    for (const c of characters ?? []) {
+      if (!c.referenceId) continue;
+      const ref = this.repo.getRef(c.referenceId);
+      if (!ref) throw new CommandError("Ảnh tham chiếu không còn");
+      if (!ref.mime.startsWith("image/")) throw new CommandError("Ảnh nhân vật phải là ảnh, không phải video");
+      if (refIds.includes(c.referenceId) || charRefIds.includes(c.referenceId)) throw new CommandError("Một ảnh không đóng hai vai trong cùng một lượt");
+      charRefIds.push(c.referenceId);
+    }
+    const storedRefIds = [...refIds, ...charRefIds];
     if (input.accountPref !== "auto" && !this.repo.getAccount(input.accountPref)) throw new CommandError("Tài khoản không còn");
     const site: Site = input.site ?? "muse";
     if (site === "vibes" && !this.d.vibesFor) throw new CommandError("Vibes đã được bỏ khỏi Muse4AI", "capability");
@@ -1878,7 +1898,7 @@ export class Coordinator {
     // Settings, or the path's capability table refuses the job's needs — the caller gets a refusal now instead of
     // a job that waits forever or, worse, is silently sent on the other path.
     if (input.execPref) {
-      const needs = jobNeeds({ kind: input.kind, mode: input.mode, site, attachments: this.attachmentNeeds(refIds) });
+      const needs = jobNeeds({ kind: input.kind, mode: input.mode, site, attachments: this.attachmentNeeds(storedRefIds) });
       if (input.execPref === "http") {
         if (!this.d.channelFor) throw new CommandError("Bản Muse4AI này không có kênh trực tiếp (HTTP) — bỏ `execution_path` \"http\" hoặc để \"auto\"", "capability");
         if (!this.settings().bridgeHttpEnabled) throw new CommandError("Kênh trực tiếp (HTTP) đang tắt trong Cài đặt — bật lại hoặc bỏ `execution_path` \"http\"", "capability");
@@ -1894,10 +1914,12 @@ export class Coordinator {
           kind: input.kind,
           mode: input.mode,
           prompt: p.value,
-          referenceIds: refIds,
+          referenceIds: storedRefIds,
           durationSeconds: input.durationSeconds ?? null,
           execPref: input.execPref ?? null,
           aspectRatio: input.aspectRatio ?? null,
+          characters,
+          povLock: input.povLock ?? false,
           accountPref: input.accountPref,
           state: "queued",
           priority: input.api ? PRIORITY_BATCH : PRIORITY_STANDALONE,

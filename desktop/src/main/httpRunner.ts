@@ -10,7 +10,7 @@ import { AdapterError, sleep, throwIfAborted, AbortedError } from "./adapter/typ
 import { ChannelError, type HttpChannel } from "./adapter/muse/httpChannel";
 import { INLINE_DOC_MAX_BYTES, UploadError } from "../shared/gateway/upload";
 import { classifyGatewaySignal } from "./adapter/muse/httpProtocol";
-import { buildMessage, classifyMuseReply } from "./adapter/muse/selectors";
+import { buildMessage, characterDirectives, classifyMuseReply } from "./adapter/muse/selectors";
 import { buildMuseExtendMessage, museSandboxLocator, MUSE_EXTEND_TIMEOUT_MS } from "../shared/museExtend";
 import type { ExecutionManager } from "./execution";
 import { InvalidMediaError, type MediaStore } from "./media";
@@ -703,8 +703,8 @@ export function attachmentName(ref: { filename?: string | null; sha256: string; 
 }
 
 /** The exact text sent for a job (reconcile matches on it); a video reference picks the edit-video template like the UI path. */
-export function sentText(job: Pick<JobRow, "kind" | "mode" | "prompt" | "durationSeconds" | "aspectRatio">, referenceMedia?: "image" | "video"): string {
-  return job.kind === "chat" ? job.prompt : buildMessage(job.kind, job.mode, job.prompt, referenceMedia, job.durationSeconds, job.aspectRatio);
+export function sentText(job: Pick<JobRow, "kind" | "mode" | "prompt" | "durationSeconds" | "aspectRatio"> & Partial<Pick<JobRow, "characters" | "povLock" | "referenceIds">>, referenceMedia?: "image" | "video"): string {
+  return job.kind === "chat" ? job.prompt : buildMessage(job.kind, job.mode, job.prompt, referenceMedia, job.durationSeconds, job.aspectRatio, characterDirectives(job.characters ?? null, job.referenceIds?.length ?? 0), job.povLock ?? false);
 }
 
 /**

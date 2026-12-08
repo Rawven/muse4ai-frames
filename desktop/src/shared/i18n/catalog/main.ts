@@ -231,6 +231,8 @@ export default {
   "Chế độ khung đầu/cuối chỉ dùng cho video": "First/last-frame mode is only for video",
   "Chế độ khung đầu/cuối cần đúng 2 ảnh khác nhau: khung đầu và khung cuối": "First/last-frame mode requires exactly 2 different images: the first frame and the last frame",
   "Khung đầu/cuối phải là ảnh, không phải video": "The first/last frames must be images, not videos",
+  "Ảnh nhân vật phải là ảnh, không phải video": "A character's picture must be an image, not a video",
+  "Một ảnh không đóng hai vai trong cùng một lượt": "One image cannot play two roles in the same job",
   "Bản Muse4AI này không có kênh trực tiếp (HTTP) — bỏ `execution_path` \"http\" hoặc để \"auto\"": "This Muse4AI build has no direct channel (HTTP) — remove `execution_path` \"http\" or use \"auto\"",
   "Kênh trực tiếp (HTTP) đang tắt trong Cài đặt — bật lại hoặc bỏ `execution_path` \"http\"": "The direct channel (HTTP) is off in Settings — turn it back on or remove `execution_path` \"http\"",
   "Kênh trực tiếp (HTTP) không chạy được lượt này (kiểu tạo hoặc tệp đính kèm chưa hỗ trợ) — bỏ `execution_path` hoặc để \"auto\"": "The direct channel (HTTP) cannot run this job (generation kind or attachments not supported) — remove `execution_path` or use \"auto\"",

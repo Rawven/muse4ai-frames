@@ -287,6 +287,15 @@ export interface Batch {
   rev: number;
 }
 
+/** One named character of a video job (API `characters`): who may appear, as whom, under which rule. */
+export interface JobCharacter {
+  name: string;
+  /** The character's uploaded picture (a reference id), appended to the job's attachments; null = words only. */
+  referenceId: string | null;
+  /** The caller's appearance rule (e.g. “voice only, never on screen”); null = the template's default rule. */
+  appearance: string | null;
+}
+
 export interface Job {
   id: string;
   batchId: string | null;
@@ -304,6 +313,15 @@ export interface Job {
   execPref: ExecMode | null;
   /** Caller-set video aspect ratio (API `aspect_ratio`, one of ASPECT_RATIOS); null = not requested. Rendered into the sent message like `durationSeconds` — Muse has no structured size input on either path. */
   aspectRatio: string | null;
+  /**
+   * Caller-named characters (API `characters`); null = none named. A character with a picture has that image
+   * appended to the job's attachments after the mode's own references (in array order) and `referenceIds`
+   * includes it; the sent message names every character's role explicitly. A character without a picture is
+   * words only (e.g. a voice that must never appear on screen).
+   */
+  characters: JobCharacter[] | null;
+  /** Caller-set POV discipline (API `pov_lock`): the sent message forbids showing the protagonist and any third-person cut. */
+  povLock: boolean;
   accountPref: string;
   accountId: string | null;
   state: JobState;

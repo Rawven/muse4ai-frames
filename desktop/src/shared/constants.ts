@@ -33,6 +33,13 @@ export const DURATION_MAX_S = 40;
 export const ASPECT_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"] as const;
 export type AspectRatio = (typeof ASPECT_RATIOS)[number];
 
+/**
+ * Most characters a job may name (`characters` on job create). Kept small next to the per-job reference cap:
+ * every character with a picture adds one attachment to the same Muse turn, and the naming paragraph must stay
+ * short enough for Muse to honour every role in it.
+ */
+export const CHARACTERS_MAX = 4;
+
 export const PRE_SUBMIT_RETRY_DELAYS_MS = [30_000, 120_000]; // R4: 2 retries
 export const DOWNLOAD_RETRY_DELAYS_MS = [5_000, 15_000, 45_000]; // R4: up to 3 download retries
 

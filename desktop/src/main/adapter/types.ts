@@ -1,4 +1,4 @@
-import type { CapabilityKey, ErrorClass, ExtendMode, JobKind, JobMode, Quota } from "../../shared/types";
+import type { CapabilityKey, ErrorClass, ExtendMode, JobCharacter, JobKind, JobMode, Quota } from "../../shared/types";
 import type { AuthMeResponse } from "../../shared/vibes";
 import type { MuseCheckpoint } from "../../shared/museExtend";
 
@@ -15,6 +15,10 @@ export interface SubmitSpec {
   durationSeconds?: number | null;
   /** Caller-set video aspect ratio (e.g. "9:16"); the message template renders it like the duration. */
   aspectRatio?: string | null;
+  /** Caller-named characters; their pictures are the last entries of `referencePaths`, in array order. */
+  characters?: JobCharacter[] | null;
+  /** Caller-set POV discipline; the message template renders it like the duration. */
+  povLock?: boolean | null;
 }
 
 export interface MediaRef {

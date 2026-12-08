@@ -3,7 +3,7 @@
 | Tool | What it does | Key fields |
 |---|---|---|
 | `muse_status` | Current state: enabled kinds, ready accounts, usage limits, your unfinished jobs. Read-only; never triggers a quota read. | — |
-| `muse_generate` | Queue an image or video on the user's Muse accounts. Returns job ids at once. | `kind` (`image`/`video`), `prompt` (≤ 4000), `request_id`, `repeat` (1–4), `account` (alias or `auto`), `reference_asset_id`, `reference_id`, `reference_ids`, `reference_image_base64`, `first_frame_id` + `last_frame_id` (video), `duration_seconds` (video, 2–40), `execution_path` (`auto`/`http`/`ui`), `aspect_ratio` (video: `16:9`/`9:16`/`1:1`/`4:3`/`3:4`/`3:2`/`2:3`), `wait_seconds` (≤ 50) |
+| `muse_generate` | Queue an image or video on the user's Muse accounts. Returns job ids at once. | `kind` (`image`/`video`), `prompt` (≤ 4000), `request_id`, `repeat` (1–4), `account` (alias or `auto`), `reference_asset_id`, `reference_id`, `reference_ids`, `reference_image_base64`, `first_frame_id` + `last_frame_id` (video), `duration_seconds` (video, 2–40), `execution_path` (`auto`/`http`/`ui`), `aspect_ratio` (video: `16:9`/`9:16`/`1:1`/`4:3`/`3:4`/`3:2`/`2:3`), `characters` (video: up to 4 × `{name, reference_id?, appearance?}`), `pov_lock` (video), `wait_seconds` (≤ 50) |
 | `muse_chat` | Send any prompt to Muse; get the answer verbatim, attached files and a `conversation_id`. | `prompt` (≤ 32000), `attachments` (reference ids or inline base64 files), `conversation_id`, `account`, `request_id`, `wait_seconds` |
 | `muse_get_job` | One job: status, error, outputs with download links (60 minutes) and a preview. | `job_id`, `wait_seconds` |
 | `muse_list_jobs` | Jobs made with this key, newest first. | `status`, `limit`, `cursor` |

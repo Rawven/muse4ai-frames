@@ -1,5 +1,5 @@
 import { BRAND } from "../brand";
-import { DURATION_MAX_S, DURATION_MIN_S, REF_MAX_PER_JOB } from "../constants";
+import { CHARACTERS_MAX, DURATION_MAX_S, DURATION_MIN_S, REF_MAX_PER_JOB } from "../constants";
 import { API_BUCKETS, API_CHAT_JSON_MAX_BYTES, API_JSON_MAX_BYTES, API_LIST_MAX, API_UNFINISHED_PER_KEY, API_UPLOAD_MAX_BYTES, API_WAIT_MAX_S } from "./constants";
 import { staffPaths, staffSchemas } from "./openapiStaff";
 
@@ -107,6 +107,23 @@ export function openApiDocument(version: string, staff = true): Record<string, u
             duration_seconds: { type: "integer", minimum: DURATION_MIN_S, maximum: DURATION_MAX_S, description: "Requested video length in seconds (video only). Stated in the message sent to Muse; Muse decides the final length." },
             execution_path: { type: "string", enum: ["auto", "http", "ui"], default: "auto", description: "Demand one execution path: \"http\" = the direct channel only, \"ui\" = the Muse web page only. The job is never silently sent on the other path: a demanded path that cannot take the job at all is refused at creation (400 capability_unavailable), and if the direct channel is switched off while the job waits, the job fails with the reason on its record. While the channel is merely unhealthy the job waits for HTTP only. Absent or \"auto\" = the account's own mode decides, as before." },
             aspect_ratio: { type: "string", enum: ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"], description: "Requested video aspect ratio (video only). Stated in the message sent to Muse — neither path has a structured size input, so Muse decides the final size; without it Muse's default (704×1248) comes back." },
+            characters: {
+              type: "array",
+              minItems: 1,
+              maxItems: CHARACTERS_MAX,
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: ["name"],
+                properties: {
+                  name: { type: "string", description: "The character's name as the message should call them." },
+                  reference_id: { type: "string", description: "Optional: an uploaded image that IS this character; attached after the job's own references, in array order. Must be an image, unique per job, and different from any frame/reference of the job." },
+                  appearance: { type: "string", description: "Optional: the appearance rule (e.g. \"voice only, never on screen\"). Required when there is no reference_id." },
+                },
+              },
+              description: "Character table (video only): who may appear, as whom, under which rule. Pictured characters are attached after the job's own references; the message names every character's role explicitly — a template-layer directive like duration_seconds.",
+            },
+            pov_lock: { type: "boolean", description: "POV discipline (video only): the message states that the camera is the protagonist's eyes — the protagonist's body and face never appear, no third-person cut, no other person on screen." },
             repeat: { type: "integer", minimum: 1, maximum: 4, default: 1 },
             account: { type: "string", default: "auto", description: "Account alias (case-insensitive) or auto" },
             site: { type: "string", enum: ["muse"], default: "muse", description: "Muse only; legacy Vibes requests are rejected with capability_unavailable" },

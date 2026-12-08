@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ASPECT_RATIOS, DURATION_MAX_S, DURATION_MIN_S, REF_MAX_PER_JOB, REPEAT_MAX, REPEAT_MIN } from "../constants";
+import { ASPECT_RATIOS, CHARACTERS_MAX, DURATION_MAX_S, DURATION_MIN_S, REF_MAX_PER_JOB, REPEAT_MAX, REPEAT_MIN } from "../constants";
 import type { ChainPlan, ExtendMode } from "../types";
 import { EXTEND_DIRECTIVE_MAX, EXTEND_TARGET_MAX_S, EXTEND_TARGET_MIN_S, EXTEND_TARGET_STEP_S, normaliseDirective } from "../vibes";
 import { API_IDEMPOTENCY_MAX, API_LIST_MAX, API_WAIT_MAX_S } from "./constants";
@@ -29,6 +29,26 @@ export const createJobSchema = z
     execution_path: z.enum(["auto", "http", "ui"]).optional(),
     /** Optional video aspect ratio; rendered into the message Muse receives (no structured size input exists). */
     aspect_ratio: z.enum(ASPECT_RATIOS).optional(),
+    /**
+     * Optional character table (video only): who may appear in the video, as whom, under which rule. A character
+     * with a `reference_id` has that picture attached after the job's own references, in array order, and the
+     * message names every character's role explicitly; without one the character is a words-only rule.
+     */
+    characters: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1).max(100),
+            reference_id: z.string().min(1).max(100).optional(),
+            appearance: z.string().min(1).max(300).optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(CHARACTERS_MAX)
+      .optional(),
+    /** Optional POV discipline (video only): the message forbids showing the protagonist and any third-person cut. */
+    pov_lock: z.boolean().optional(),
     repeat: z.number().int().optional(),
     account: z.string().min(1).max(100).optional(),
     site: z.enum(["muse", "vibes"]).optional(),
@@ -76,6 +96,10 @@ export interface NormalisedCreate {
   execution_path?: "auto" | "http" | "ui";
   /** Present only when the caller sent it, so fingerprints of requests without it stay as before (R27). */
   aspect_ratio?: (typeof ASPECT_RATIOS)[number];
+  /** Present only when the caller sent it, so fingerprints of requests without it stay as before (R27). */
+  characters?: { name: string; reference_id?: string; appearance?: string }[];
+  /** Present only when the caller sent it, so fingerprints of requests without it stay as before (R27). */
+  pov_lock?: boolean;
   repeat: number;
   account: string;
   /** Present only for Vibes, so the fingerprint of a Muse request is the same as before rev 6 (R27). */
@@ -90,6 +114,25 @@ export function normaliseCreate(b: CreateJobBody): NormalisedCreate {
   const hasFirst = b.first_frame_id !== undefined;
   const hasLast = b.last_frame_id !== undefined;
   if (hasFirst !== hasLast) throw invalid("Chế độ khung đầu/cuối (frames) cần cả `first_frame_id` và `last_frame_id`", hasFirst ? "last_frame_id" : "first_frame_id");
+  // Character table + POV lock (video only): validated here, before the mode split, so every mode obeys the same
+  // rules. A character's picture must be that character's alone — shared with another character, or reused as a
+  // frame/reference, the message could not name one unambiguous role per attachment.
+  if (b.characters !== undefined || b.pov_lock !== undefined) {
+    if (b.kind !== "video") throw invalid("`characters`/`pov_lock` chỉ dùng cho video", b.characters !== undefined ? "characters" : "pov_lock");
+    if (b.site === "vibes") throw invalid("`characters`/`pov_lock` chỉ có trên Muse", "characters");
+    const taken = new Set<string>([b.first_frame_id, b.last_frame_id, b.reference_id, ...(b.reference_ids ?? [])].filter((x): x is string => !!x));
+    const seen = new Set<string>();
+    for (const c of b.characters ?? []) {
+      if (!c.name.trim()) throw invalid("Mỗi nhân vật cần `name` (tên vai)", "characters");
+      if (c.reference_id) {
+        if (seen.has(c.reference_id)) throw invalid("Hai nhân vật không dùng chung một `reference_id`", "characters");
+        if (taken.has(c.reference_id)) throw invalid("`reference_id` của nhân vật trùng với ảnh khung/ảnh tham chiếu của lượt", "characters");
+        seen.add(c.reference_id);
+      } else if (!c.appearance) {
+        throw invalid("Nhân vật không có `reference_id` cần `appearance` (quy tắc xuất hiện)", "characters");
+      }
+    }
+  }
   if (hasFirst) {
     if (b.kind !== "video") throw invalid("`first_frame_id`/`last_frame_id` chỉ dùng cho video", "first_frame_id");
     if (b.mode !== undefined && b.mode !== "frames") throw invalid("`first_frame_id`/`last_frame_id` chỉ đi với mode \"frames\"", "mode");
@@ -109,6 +152,8 @@ export function normaliseCreate(b: CreateJobBody): NormalisedCreate {
       ...(b.duration_seconds !== undefined ? { duration_seconds: b.duration_seconds } : {}),
       ...(b.execution_path !== undefined ? { execution_path: b.execution_path } : {}),
       ...(b.aspect_ratio !== undefined ? { aspect_ratio: b.aspect_ratio } : {}),
+      ...(b.characters !== undefined ? { characters: b.characters } : {}),
+      ...(b.pov_lock !== undefined ? { pov_lock: b.pov_lock } : {}),
       repeat,
       account: (b.account ?? "auto").trim() || "auto",
     };
@@ -137,6 +182,8 @@ export function normaliseCreate(b: CreateJobBody): NormalisedCreate {
     ...(b.duration_seconds !== undefined ? { duration_seconds: b.duration_seconds } : {}),
     ...(b.execution_path !== undefined ? { execution_path: b.execution_path } : {}),
     ...(b.aspect_ratio !== undefined ? { aspect_ratio: b.aspect_ratio } : {}),
+    ...(b.characters !== undefined ? { characters: b.characters } : {}),
+    ...(b.pov_lock !== undefined ? { pov_lock: b.pov_lock } : {}),
     repeat,
     account: (b.account ?? "auto").trim() || "auto",
     ...(b.site === "vibes" ? { site: "vibes" as const } : {}),
@@ -256,6 +303,20 @@ export const mcpGenerateSchema = z
     duration_seconds: z.number().int().min(DURATION_MIN_S).max(DURATION_MAX_S).optional(),
     execution_path: z.enum(["auto", "http", "ui"]).optional(),
     aspect_ratio: z.enum(ASPECT_RATIOS).optional(),
+    characters: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1).max(100),
+            reference_id: z.string().min(1).max(100).optional(),
+            appearance: z.string().min(1).max(300).optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(CHARACTERS_MAX)
+      .optional(),
+    pov_lock: z.boolean().optional(),
     repeat: z.number().int().optional(),
     account: z.string().min(1).max(100).optional(),
     site: z.enum(["muse", "vibes"]).optional(),

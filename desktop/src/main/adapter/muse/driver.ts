@@ -14,6 +14,7 @@ import {
   classifyMuseReply,
   MUSE_EXTEND_TEMPLATE_VERSION,
   buildMessage,
+  characterDirectives,
   MARK_UPLOAD_INPUT_FN,
   MUSE,
   QUOTA_DIALOG_TEXT_FN,
@@ -336,7 +337,7 @@ export class MuseDriver implements MuseAdapter {
     await this.load(MUSE.newThread);
     await this.waitReady(signal);
     if (spec.referencePaths.length) await this.attach(spec.referencePaths, signal, spec.referenceMedia === "video");
-    const message = buildMessage(spec.kind, spec.mode, spec.prompt, spec.referenceMedia, spec.durationSeconds, spec.aspectRatio);
+    const message = buildMessage(spec.kind, spec.mode, spec.prompt, spec.referenceMedia, spec.durationSeconds, spec.aspectRatio, characterDirectives(spec.characters, spec.referencePaths.length), spec.povLock);
     await this.typePrompt(message);
 
     const sendUntil = this.now() + TIMEOUTS.sendButton;
@@ -790,7 +791,7 @@ export class MuseDriver implements MuseAdapter {
 
   async findByPrompt(spec: SubmitSpec, _since: number): Promise<string | null> {
     const norm = (s: string) => s.replace(/\s+/g, " ").trim();
-    const message = norm(buildMessage(spec.kind, spec.mode, spec.prompt, spec.referenceMedia, spec.durationSeconds, spec.aspectRatio));
+    const message = norm(buildMessage(spec.kind, spec.mode, spec.prompt, spec.referenceMedia, spec.durationSeconds, spec.aspectRatio, characterDirectives(spec.characters, spec.referencePaths.length), spec.povLock));
     try {
       await this.load(MUSE.home);
       await this.wait(1500);

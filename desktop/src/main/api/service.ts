@@ -237,6 +237,15 @@ export class ApiService {
     } else if (n.reference_asset_id) {
       refIds = [(await this.referenceFromOwnAsset(ctx, n.reference_asset_id)).id];
     }
+    // Character pictures are handed to the coordinator separately (not merged into refIds here): the coordinator
+    // appends them after the job's own references when storing, which is the order the message template names
+    // them by — and the mode checks (frames = exactly two, text = none) keep seeing only the mode's own list.
+    const characters = (n.characters ?? []).map((c) => ({
+      name: c.name,
+      referenceId: c.reference_id ?? null,
+      appearance: c.appearance ?? null,
+    }));
+    for (const c of characters) if (c.referenceId && !this.d.repo.getRef(c.referenceId)) throw missing("characters");
     let ids: string[];
     try {
       ids = this.d.coord.createJobs({
@@ -247,6 +256,8 @@ export class ApiService {
         durationSeconds: n.duration_seconds ?? null,
         execPref: n.execution_path === "http" || n.execution_path === "ui" ? n.execution_path : null,
         aspectRatio: n.aspect_ratio ?? null,
+        characters,
+        povLock: n.pov_lock ?? false,
         accountPref,
         repeat: n.repeat,
         clientRequestId: crid,

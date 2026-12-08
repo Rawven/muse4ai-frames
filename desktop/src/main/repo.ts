@@ -122,6 +122,8 @@ const JOB_COLS: Record<string, string> = {
   durationSeconds: "duration_s",
   execPref: "exec_pref",
   aspectRatio: "aspect_ratio",
+  characters: "characters",
+  povLock: "pov_lock",
   kind: "kind",
   mode: "mode",
   boundAccountId: "bound_account_id",
@@ -136,7 +138,7 @@ const JOB_COLS: Record<string, string> = {
   conversationId: "conversation_id",
 };
 const ASSET_COLS: Record<string, string> = { favorite: "favorite", trashedAt: "trashed_at", missing: "missing", path: "path" };
-const JSON_FIELDS = new Set(["capabilities", "quota", "failTimes", "referenceIds", "settings", "rows", "plan"]);
+const JSON_FIELDS = new Set(["capabilities", "quota", "failTimes", "referenceIds", "characters", "settings", "rows", "plan"]);
 
 function toDb(key: string, v: unknown): unknown {
   if (JSON_FIELDS.has(key)) return v === null ? null : JSON.stringify(v);
@@ -527,6 +529,8 @@ export class Repo {
     durationSeconds: N(r.duration_s),
     execPref: ((r.exec_pref as string) ?? null) as Job["execPref"],
     aspectRatio: (r.aspect_ratio as string) ?? null,
+    characters: J(r.characters, null) as Job["characters"],
+    povLock: Number(r.pov_lock ?? 0) === 1,
     accountPref: String(r.account_pref),
     accountId: (r.account_id as string) ?? null,
     state: r.state as JobState,
@@ -575,6 +579,8 @@ export class Repo {
     durationSeconds?: number | null;
     execPref?: Job["execPref"];
     aspectRatio?: string | null;
+    characters?: Job["characters"];
+    povLock?: boolean;
     accountPref: string;
     state: JobState;
     priority: number;
@@ -595,9 +601,9 @@ export class Repo {
     const id = randomUUID();
     this.db
       .prepare(
-        `INSERT INTO jobs(id,batch_id,kind,mode,prompt,reference_ids,duration_s,exec_pref,aspect_ratio,account_pref,state,priority,client_request_id,api_key_id,api_fingerprint,
+        `INSERT INTO jobs(id,batch_id,kind,mode,prompt,reference_ids,duration_s,exec_pref,aspect_ratio,characters,pov_lock,account_pref,state,priority,client_request_id,api_key_id,api_fingerprint,
            site,operation,bound_account_id,source_asset_id,chain_id,step_index,extend_mode,directive,conversation_id,created_at,updated_at,rev)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         id,
@@ -609,6 +615,8 @@ export class Repo {
         j.durationSeconds ?? null,
         j.execPref ?? null,
         j.aspectRatio ?? null,
+        j.characters ? JSON.stringify(j.characters) : null,
+        j.povLock ? 1 : 0,
         j.accountPref,
         j.state,
         j.priority,

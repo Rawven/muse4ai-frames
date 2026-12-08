@@ -29,9 +29,9 @@ function seedV10(db: Db) {
 
 describe("store schema 10 → 11", () => {
   it("backs up first, adds only jobs.aspect_ratio, and keeps every row", () => {
-    expect(SCHEMA_VERSION).toBe(11);
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(11);
     const { file, backups } = v10Store(seedV10);
-    const v11 = openDatabase(sqlite, file, backups);
+    const v11 = openDatabase(sqlite, file, backups, { targetVersion: 11 });
     expect(v11.migratedFrom).toBe(10);
     expect(path.basename(v11.backupPath!)).toMatch(/^before-v11-from-v10-\d+\.sqlite$/);
     expect(readSchemaVersion(v11.db)).toBe(11);
@@ -41,15 +41,15 @@ describe("store schema 10 → 11", () => {
     // Rows written by the old build read back with no ratio requested.
     expect(repo.getJob("j1")).toMatchObject({ mode: "reference", aspectRatio: null });
     expect(repo.getJob("j2")).toMatchObject({ mode: "text", aspectRatio: null });
-    // A job with a requested ratio round-trips through the store.
-    const made = repo.insertJob({ batchId: null, kind: "video", mode: "text", prompt: "đi tới cánh cửa", referenceIds: [], aspectRatio: "16:9", accountPref: "auto", state: "queued", priority: 0, clientRequestId: null, now: 5 });
-    expect(repo.getJob(made.id)).toMatchObject({ mode: "text", aspectRatio: "16:9" });
+    // A stored ratio reads back raw (insertJob of the current build writes newer columns, so seed by SQL).
+    v11.db.prepare("UPDATE jobs SET aspect_ratio = ? WHERE id = ?").run("16:9", "j1");
+    expect(repo.getJob("j1")).toMatchObject({ mode: "reference", aspectRatio: "16:9" });
     v11.db.close();
   });
 
   it("a build that only knows v10 refuses the v11 store", () => {
     const { file, backups } = v10Store(seedV10);
-    openDatabase(sqlite, file, backups).db.close();
+    openDatabase(sqlite, file, backups, { targetVersion: 11 }).db.close();
     let err: unknown;
     try {
       openDatabase(sqlite, file, backups, { targetVersion: 10 });

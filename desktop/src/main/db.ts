@@ -6,7 +6,7 @@ import path from "node:path";
 export type SqliteModule = typeof import("node:sqlite");
 export type Database = import("node:sqlite").DatabaseSync;
 
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 /** WAL + synchronous=NORMAL: a committed write survives the app process being killed (AC-JOB-04). */
 export const CONNECTION_PRAGMAS = "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=OFF; PRAGMA busy_timeout=5000;";
@@ -265,6 +265,13 @@ ALTER TABLE jobs ADD COLUMN exec_pref TEXT;
   // Stored so the sent message (which renders it, like duration_s) can be reproduced exactly for reconcile.
   11: `
 ALTER TABLE jobs ADD COLUMN aspect_ratio TEXT;
+`,
+  // Caller-named characters (API `characters`, JSON: [{name, referenceId, appearance}]) and the POV discipline
+  // flag (API `pov_lock`). Character pictures ride in reference_ids (appended after the mode's own references),
+  // so no attachment column is needed; the JSON keeps each picture's role for the message template.
+  12: `
+ALTER TABLE jobs ADD COLUMN characters TEXT;
+ALTER TABLE jobs ADD COLUMN pov_lock INTEGER;
 `,
 };
 
