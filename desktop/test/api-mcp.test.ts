@@ -54,8 +54,8 @@ describe("MCP legacy era (initialize)", () => {
     client = s.client;
     expect(s.client.getServerVersion()).toMatchObject({ name: "muse4ai" });
     const tools = await s.client.listTools();
-    // Build 2.0 R110 adds muse_chat; Build 4.1 adds muse_delete_output (9 tools with write).
-    expect(tools.tools.map((t) => t.name).sort()).toEqual(["muse_cancel_job", "muse_chat", "muse_delete_output", "muse_extend_video", "muse_generate", "muse_get_extend", "muse_get_job", "muse_list_jobs", "muse_status"]);
+    // Build 2.0 R110 adds muse_chat; Build 4.1 adds muse_delete_output; the approve endpoint adds muse_approve_job (10 tools with write).
+    expect(tools.tools.map((t) => t.name).sort()).toEqual(["muse_approve_job", "muse_cancel_job", "muse_chat", "muse_delete_output", "muse_extend_video", "muse_generate", "muse_get_extend", "muse_get_job", "muse_list_jobs", "muse_status"]);
     // After initialize the SDK sends the negotiated version on every request.
     expect(s.seen.filter((x) => x.method === "POST").slice(1).every((x) => x.version === "2025-06-18")).toBe(true);
     const gen = await s.client.callTool({ name: "muse_generate", arguments: { kind: "image", prompt: "Một tách cà phê trên bàn gỗ", request_id: "mcp-1" } });
@@ -133,7 +133,7 @@ describe("MCP modern era (2026-07-28)", () => {
     expect(disc.json.result._meta["io.modelcontextprotocol/serverInfo"]).toMatchObject({ name: "muse4ai" });
     const list = await mcpPost(rig, { jsonrpc: "2.0", id: 2, method: "tools/list", params: { _meta: modernMeta() } }, { headers: headers("tools/list") });
     expect(list.json.result.resultType).toBe("complete");
-    expect(list.json.result.tools).toHaveLength(9); // Build 2.0 R110: + muse_chat; Build 4.1: + muse_delete_output
+    expect(list.json.result.tools).toHaveLength(10); // Build 2.0 R110: + muse_chat; Build 4.1: + muse_delete_output; approve: + muse_approve_job
     const call = await mcpPost(
       rig,
       { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "muse_generate", arguments: { kind: "image", prompt: "Mèo trên mái nhà", request_id: "m-1" }, _meta: modernMeta() } },
@@ -223,7 +223,7 @@ describe("MCP access control", () => {
 // when the server offers it, and that revision makes `ttlMs` + `cacheScope` required on every list and read result
 // (SEP-2549). Without them the client refused tools/list, retried ten times and dropped the server.
 describe("public issue #10 — @modelcontextprotocol/client 2.x on the 2026-07-28 revision", () => {
-  it("connects, lists 9 tools and the guide, reads the guide and calls a tool; list and read results carry ttlMs and cacheScope", async () => {
+  it("connects, lists 10 tools and the guide, reads the guide and calls a tool; list and read results carry ttlMs and cacheScope", async () => {
     h = makeHarness({ cfg: () => ({ media: fixtureMedia, submitDelayMs: 0, generateDelayMs: 0 }) });
     await seedAccounts(h, ["Mây"]);
     rig = await makeApi(h);
@@ -242,7 +242,7 @@ describe("public issue #10 — @modelcontextprotocol/client 2.x on the 2026-07-2
     client2 = new Client2({ name: "muse-test-2x", version: "1.0.0" }, { versionNegotiation: { mode: "auto" } });
     await client2.connect(new Transport2(new URL(`${rig.base}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${rig.gen}` } }, fetch: fetchImpl }));
     const tools = await client2.listTools();
-    expect(tools.tools.map((t) => t.name).sort()).toEqual(["muse_cancel_job", "muse_chat", "muse_delete_output", "muse_extend_video", "muse_generate", "muse_get_extend", "muse_get_job", "muse_list_jobs", "muse_status"]);
+    expect(tools.tools.map((t) => t.name).sort()).toEqual(["muse_approve_job", "muse_cancel_job", "muse_chat", "muse_delete_output", "muse_extend_video", "muse_generate", "muse_get_extend", "muse_get_job", "muse_list_jobs", "muse_status"]);
     const resources = await client2.listResources();
     expect(resources.resources.map((r) => r.uri)).toEqual(["muse4ai://guide"]);
     const guide = await client2.readResource({ uri: "muse4ai://guide" });

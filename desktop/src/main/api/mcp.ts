@@ -45,7 +45,7 @@ function readResource(params: Record<string, unknown> | undefined): { result: Re
   return { result: { contents: [{ uri: GUIDE_RESOURCE.uri, mimeType: GUIDE_RESOURCE.mimeType, text: skillBody() }] } };
 }
 import { sniffImageMime } from "../../shared/validate";
-import { mcpCancelSchema, mcpChatSchema, mcpDeleteOutputSchema, mcpExtendSchema, mcpGenerateSchema, mcpGetExtendSchema, mcpGetJobSchema, mcpListSchema, mcpStatusSchema, parseOrThrow } from "../../shared/api/schemas";
+import { mcpApproveJobSchema, mcpCancelSchema, mcpChatSchema, mcpDeleteOutputSchema, mcpExtendSchema, mcpGenerateSchema, mcpGetExtendSchema, mcpGetJobSchema, mcpListSchema, mcpStatusSchema, parseOrThrow } from "../../shared/api/schemas";
 import { MCP_INLINE_FILES_MAX, MCP_INLINE_TOTAL_MAX } from "../../shared/chat";
 import { scopeAllows, scopeRefusal } from "../../shared/api/scope";
 import { STAFF_TOOLS, type StaffToolName } from "../../shared/api/staffTools";
@@ -394,6 +394,12 @@ export class McpHandler {
       case "muse_cancel_job": {
         const a = parseOrThrow(mcpCancelSchema, args);
         const job = s.cancel(ctx, a.job_id, req.base);
+        return { text: jobLine(job), data: { job }, jobs: [job] };
+      }
+      case "muse_approve_job": {
+        const a = parseOrThrow(mcpApproveJobSchema, args);
+        let job = s.approveJob(ctx, a.job_id, a.resolution, req.base);
+        if (a.wait_seconds) job = await s.getJob(ctx, job.id, { waitS: a.wait_seconds, afterVersion: null, base: req.base, until: "settled", signal: req.signal });
         return { text: jobLine(job), data: { job }, jobs: [job] };
       }
       case "muse_delete_output": {

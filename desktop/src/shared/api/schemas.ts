@@ -299,6 +299,22 @@ export const mcpListSchema = z
   })
   .strict();
 export const mcpCancelSchema = z.object({ job_id: z.string().min(1).max(100) }).strict();
+
+/**
+ * Resolving a job that waits in `needs_review` (REST POST /v1/jobs/{id}/approve body; the body may be omitted).
+ * The resolutions are the app's own review outcomes (coordinator.resolveReview): "import" picks up the result
+ * Muse already made, "resend" queues the job again, "dismiss" cancels it. Omitted = "import" when the job has
+ * a Muse-side reference to pick up, else "resend".
+ */
+export const approveJobBodySchema = z.object({ resolution: z.enum(["import", "resend", "dismiss"]).optional() }).strict();
+export const mcpApproveJobSchema = z
+  .object({
+    job_id: z.string().min(1).max(100),
+    resolution: z.enum(["import", "resend", "dismiss"]).optional(),
+    wait_seconds: z.number().int().min(0).max(API_WAIT_MAX_S).optional(),
+  })
+  .strict();
+export type ReviewResolution = "import" | "resend" | "dismiss";
 /** Build 4.1 AC-CLN-08 — `muse_delete_output`. */
 export const mcpDeleteOutputSchema = z.object({ asset_id: z.string().min(1).max(100) }).strict();
 export const mcpStatusSchema = z.object({}).strict();

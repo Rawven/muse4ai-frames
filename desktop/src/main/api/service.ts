@@ -18,7 +18,7 @@ import { apiStatus, chainSettled, isSettled, statesFor, toApiChain, toApiJob, to
 import { MUSE_EXTEND_MAX_STEPS, museExtendEligibility } from "../../shared/museExtend";
 import { ApiError } from "../../shared/api/problem";
 import { scopeAllows, scopeRefusal } from "../../shared/api/scope";
-import { chatCreateSchema, createJobSchema, extendSchema, normaliseChat, normaliseCreate, normaliseExtend, parseOrThrow, type NormalisedExtend } from "../../shared/api/schemas";
+import { chatCreateSchema, createJobSchema, extendSchema, normaliseChat, normaliseCreate, normaliseExtend, parseOrThrow, type NormalisedExtend, type ReviewResolution } from "../../shared/api/schemas";
 import { CHAT_ATTACH_MAX, CHAT_PROMPT_MAX, claimsDocument, extOf } from "../../shared/chat";
 import type { AccountExecution } from "../../shared/execution";
 import { capKey } from "../../shared/scheduler";
@@ -632,12 +632,35 @@ export class ApiService {
   cancel(ctx: KeyCtx, jobId: string, base: string): ApiJob {
     this.requireScope(ctx, "generate");
     const j = this.own(ctx, jobId);
-    if (j.state === "needs_review") throw new ApiError(409, "job_not_cancellable", "Lượt đang chờ người dùng xem trong Muse4AI — chỉ xử lý được trong app");
+    if (j.state === "needs_review") throw new ApiError(409, "job_not_cancellable", "Lượt đang chờ xem lại — duyệt tiếp bằng muse_approve_job / POST approve của lượt này, hoặc bỏ lượt bằng resolution \"dismiss\" ở đó");
     if (TERMINAL.has(j.state)) throw new ApiError(409, "job_not_cancellable", `Lượt đã kết thúc (${apiStatus(j.state)}) — không huỷ được`);
     try {
       return this.view(this.d.coord.cancelJob(jobId), base, ctx.id);
     } catch (e) {
       if (e instanceof CommandError) throw new ApiError(409, "job_not_cancellable", e.message);
+      throw e;
+    }
+  }
+
+  // ---------------------------------------------------------------- approve a needs_review job
+  /**
+   * POST /v1/jobs/{id}/approve and `muse_approve_job` — resolve one of this key's jobs that waits in
+   * `needs_review`, through the coordinator's own review resolution (the same one the app's queue UI calls;
+   * no second write path). `needs_review` is app-side state: the coordinator parks a job when a send's outcome
+   * cannot be verified (AMBIGUOUS_SUBMIT), downloads keep failing (DOWNLOAD_FAILED), or a run is interrupted —
+   * nothing in the Muse session waits for a click, so an API caller may resolve it exactly like the user in
+   * the app. Without an explicit resolution the safe outcome is chosen: "import" (pick up what Muse already
+   * made — no new send) when the job carries a Muse-side reference and its account, else "resend".
+   */
+  approveJob(ctx: KeyCtx, jobId: string, resolution: ReviewResolution | undefined, base: string): ApiJob {
+    this.requireScope(ctx, "generate");
+    const j = this.own(ctx, jobId);
+    if (j.state !== "needs_review") throw new ApiError(409, "job_not_reviewable", "Lượt không ở trạng thái chờ xem lại — chỉ duyệt được lượt đang chờ xem (needs_review)");
+    const chosen: ReviewResolution = resolution ?? (j.remoteRef && j.accountId ? "import" : "resend");
+    try {
+      return this.view(this.d.coord.resolveReview(jobId, chosen), base, ctx.id);
+    } catch (e) {
+      if (e instanceof CommandError) throw new ApiError(409, "job_not_reviewable", e.message);
       throw e;
     }
   }

@@ -8,6 +8,7 @@
 | `muse_get_job` | One job: status, error, outputs with download links (60 minutes) and a preview. | `job_id`, `wait_seconds` |
 | `muse_list_jobs` | Jobs made with this key, newest first. | `status`, `limit`, `cursor` |
 | `muse_cancel_job` | Cancel an unfinished job. If Muse already started, it may still finish and count usage. | `job_id` |
+| `muse_approve_job` | Resolve one of your jobs waiting in `needs_review`: `import` picks up the result Muse already made, `resend` queues it again, `dismiss` cancels it. Omit `resolution` for the safe default (import when possible, else resend). REST: `POST /v1/jobs/{id}/approve`. | `job_id`, `resolution` (`import`/`resend`/`dismiss`), `wait_seconds` |
 | `muse_extend_video` | Make a Muse video longer step by step (only when `muse_status` lists `muse.video.extend`). Gain per step is not guaranteed. | `asset_id` or `conversation_id`, `mode` (`auto`/`directive`), `directive`, `times` (1–6) or `target_seconds` (15–60), `request_id`, `wait_seconds` |
 | `muse_get_extend` | One extend chain: status, steps, latest output. | `chain_id`, `wait_seconds` |
 | `muse_delete_output` | Move one output of one of your finished jobs to the PC's trash; the user can restore it there. The job stays in the history with that output `available: false`. Needs Muse4AI 2.1.0-beta.2 or newer. | `asset_id` |
@@ -18,7 +19,7 @@ Muse employees and their tasks (`employee_list`, `task_create`, `task_wait` and 
 
 `queued` → `running` → `succeeded` | `failed` | `cancelled` | `needs_review`.
 
-- `needs_review`: a person must check it in Muse4AI. Do not resubmit.
+- `needs_review`: the app could not verify what happened to the send; the job's `error` says why it waits. Do not resubmit — resolve it with `muse_approve_job` (or leave it for the user in Muse4AI).
 - `failed`: read `error.code` (see `troubleshooting.md`).
 
 ## REST equivalents
@@ -32,6 +33,7 @@ Base `http://127.0.0.1:47821/v1`, header `Authorization: Bearer msk_YOUR_KEY`. T
 | `POST /v1/jobs` / `GET /v1/jobs` | Create jobs (image, video, chat) / list your jobs. |
 | `GET /v1/jobs/{id}` | One job, like `muse_get_job`. |
 | `POST /v1/jobs/{id}/cancel` | Cancel. |
+| `POST /v1/jobs/{id}/approve` | Same as `muse_approve_job`: resolve a `needs_review` job (`{ "resolution": "import" | "resend" | "dismiss" }`, body optional). |
 | `POST /v1/references` | Upload an image or MP4 (raw bytes ≤ 20 MiB) to use as a reference or attachment. |
 | `GET /v1/assets/{id}/content` | Download an output. |
 | `DELETE /v1/assets/{id}` | Same as `muse_delete_output`: move one of your outputs to the PC's trash. |

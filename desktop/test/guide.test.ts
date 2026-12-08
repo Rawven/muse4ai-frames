@@ -201,7 +201,7 @@ describe("MCP guide resource (R3-SKILL.8)", () => {
     expect(text.startsWith("# Muse4AI")).toBe(true);
     expect(text).not.toContain("description:");
     const tools = await client.listTools();
-    expect(tools.tools.map((x) => x.name).sort()).toEqual(["muse_cancel_job", "muse_chat", "muse_delete_output", "muse_extend_video", "muse_generate", "muse_get_extend", "muse_get_job", "muse_list_jobs", "muse_status"]);
+    expect(tools.tools.map((x) => x.name).sort()).toEqual(["muse_approve_job", "muse_cancel_job", "muse_chat", "muse_delete_output", "muse_extend_video", "muse_generate", "muse_get_extend", "muse_get_job", "muse_list_jobs", "muse_status"]);
     await expect(client.readResource({ uri: "muse4ai://nope" })).rejects.toThrow(/Unknown resource/);
   });
 

@@ -54,7 +54,7 @@ Never create a second task because the first is slow, is `waiting_account` or fa
 
 ## Rules that protect the user
 
-- Never resubmit a job whose status is `needs_review` or `running`. `needs_review` means a person must look at it in Muse4AI.
+- Never resubmit a job whose status is `needs_review` or `running`. `needs_review` means the app could not verify the send's outcome; the job's `error` says why. Resolve it with `muse_approve_job` (`import` = pick up what Muse already made, `resend` = queue it again, `dismiss` = cancel it) or leave it for the user — never by sending the same job again.
 - Retry a `failed` job only when `error.code` is `PRE_SUBMIT_TRANSIENT` or `PROXY_FAILED`, or once after a few minutes for `PROVIDER_ERROR`.
 - Do not loop generations or create large batches without the user's go-ahead; check usage in `muse_status` first.
 - Use `muse_extend_video` only if `muse_status` lists the `muse.video.extend` capability, and explain that the length gained per step is not guaranteed.

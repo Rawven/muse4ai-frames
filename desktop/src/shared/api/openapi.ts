@@ -13,7 +13,7 @@ const STATUS_TEXT: Record<number, string> = {
   401: "Missing, wrong or revoked API key (invalid_api_key)",
   403: "Insufficient scope / browser origin / network / bad signed link",
   404: "Not found (or not created by this key)",
-  409: "Job / chain / task cannot be changed in its state (conflict), the video cannot be extended (source_not_extendable), its conversation is busy (conversation_busy), the employee is busy (employee_busy), has no usable account (no_account / account_unavailable), the Idempotency-Key was used with other content (idempotency_conflict), or an output cannot be moved to the trash yet (job_not_finished / asset_in_use)",
+  409: "Job / chain / task cannot be changed in its state (conflict), the job is not waiting for review (job_not_reviewable), the video cannot be extended (source_not_extendable), its conversation is busy (conversation_busy), the employee is busy (employee_busy), has no usable account (no_account / account_unavailable), the Idempotency-Key was used with other content (idempotency_conflict), or an output cannot be moved to the trash yet (job_not_finished / asset_in_use)",
   410: "File deleted or moved on the PC",
   413: "Body too large",
   415: "Unsupported media type",
@@ -263,6 +263,16 @@ export function openApiDocument(version: string, staff = true): Record<string, u
       },
       "/v1/jobs/{id}/cancel": {
         post: { summary: "Cancel an unfinished job", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { "200": { description: "Cancelled" }, ...errors(401, 403, 404, 409, 429) } },
+      },
+      "/v1/jobs/{id}/approve": {
+        post: {
+          summary: "Resolve a job waiting in needs_review",
+          description:
+            "Approves one of THIS key's jobs whose status is needs_review, with the same outcomes the user picks in the app: resolution \"import\" picks up the result Muse already made (no new send; needs the job's Muse-side reference), \"resend\" queues the job again (Muse may already have the turn — it can then be generated twice), \"dismiss\" cancels the job. The body may be omitted (or {}): the default is \"import\" when the job has a Muse-side reference and account, else \"resend\". The job's `error` says why it waits (e.g. AMBIGUOUS_SUBMIT — the send's outcome could not be verified; DOWNLOAD_FAILED — the result could not be downloaded). 404 for another key's job, 409 job_not_reviewable when the job is not waiting for review or the chosen resolution is impossible. Needs the `generate` scope.",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          requestBody: { required: false, content: { "application/json": { schema: { type: "object", additionalProperties: false, properties: { resolution: { type: "string", enum: ["import", "resend", "dismiss"], description: "How to resolve the review; omit for the default (import when possible, else resend)" } } } } } },
+          responses: { "200": { description: "Resolved — the job in its new state", content: { "application/json": { schema: { $ref: "#/components/schemas/Job" } } } }, ...errors(400, 401, 403, 404, 409, 429) },
+        },
       },
       "/v1/references": {
         post: {

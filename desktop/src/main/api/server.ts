@@ -29,7 +29,7 @@ import { runWithApiLocale } from "./requestLocale";
 
 const headerText = (h: string | string[] | undefined): string | undefined => (Array.isArray(h) ? h.join(",") : h);
 import type { RateLimiter } from "../../shared/api/rateLimit";
-import { bodyRequestId, checkIdempotencyKey, intParam, limitParam, parseOrThrow, waitParam } from "../../shared/api/schemas";
+import { approveJobBodySchema, bodyRequestId, checkIdempotencyKey, intParam, limitParam, parseOrThrow, waitParam, type ReviewResolution } from "../../shared/api/schemas";
 import { API_IMPORT_MAX_BYTES, employeeDeleteSchema, TASK_WAIT_DEFAULT_S, TASK_WAIT_MAX_S } from "../../shared/api/staffTools";
 import { PROFILE_FILE_MAX } from "../../shared/employee";
 import type { ApiAccess, ApiDomainProxy } from "../../shared/types";
@@ -95,6 +95,7 @@ const ROUTES: Route[] = [
   { template: "/v1/jobs", methods: ["GET", "POST"], auth: "key", match: /^\/v1\/jobs$/ },
   { template: "/v1/jobs/{id}", methods: ["GET"], auth: "key", match: /^\/v1\/jobs\/([^/]+)$/ },
   { template: "/v1/jobs/{id}/cancel", methods: ["POST"], auth: "key", match: /^\/v1\/jobs\/([^/]+)\/cancel$/ },
+  { template: "/v1/jobs/{id}/approve", methods: ["POST"], auth: "key", match: /^\/v1\/jobs\/([^/]+)\/approve$/ },
   { template: "/v1/references", methods: ["POST"], auth: "key", match: /^\/v1\/references$/ },
   // Build 4.1 AC-CLN-01 — an agent moves one of its own outputs to the OS trash.
   { template: "/v1/assets/{id}", methods: ["DELETE"], auth: "key", match: /^\/v1\/assets\/([^/]+)$/ },
@@ -370,6 +371,17 @@ export class ApiServer {
         this.take(key!, "read");
         await this.drain(req, API_JSON_MAX_BYTES);
         return this.json(res, 200, this.d.service.cancel(key!, id, base));
+      case "/v1/jobs/{id}/approve": {
+        this.take(key!, "read");
+        // The body is optional: no body (or {}) = the default resolution (import when possible, else resend).
+        let resolution: ReviewResolution | undefined;
+        if (Number(req.headers["content-length"] ?? 0) > 0) {
+          resolution = parseOrThrow(approveJobBodySchema, await this.readJson(req)).resolution;
+        } else {
+          await this.drain(req, API_JSON_MAX_BYTES);
+        }
+        return this.json(res, 200, this.d.service.approveJob(key!, id, resolution, base));
+      }
       case "/v1/references": {
         this.take(key!, "upload");
         const ct = String(req.headers["content-type"] ?? "").toLowerCase();

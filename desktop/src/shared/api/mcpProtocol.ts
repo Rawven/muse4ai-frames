@@ -170,7 +170,7 @@ export const TOOLS: ToolDef[] = [
     name: "muse_get_job",
     title: "Get a Muse job",
     description:
-      "Get one of your jobs: status (queued, running, needs_review, succeeded, failed, cancelled), error, and outputs with download links (valid 60 minutes) plus an image preview. With wait_seconds (≤ 50) the call returns as soon as the job finishes, or after that many seconds with the current status — call again until status is final. needs_review means a person must check it in Muse4AI; do not resubmit in that case.",
+      "Get one of your jobs: status (queued, running, needs_review, succeeded, failed, cancelled), error, and outputs with download links (valid 60 minutes) plus an image preview. With wait_seconds (≤ 50) the call returns as soon as the job finishes, or after that many seconds with the current status — call again until status is final. needs_review means the app could not verify the send's outcome: the job's error says why it waits — resolve it with muse_approve_job instead of resubmitting.",
     inputSchema: {
       type: "object",
       properties: {
@@ -205,10 +205,29 @@ export const TOOLS: ToolDef[] = [
     name: "muse_cancel_job",
     title: "Cancel a Muse job",
     description:
-      "Cancel one of your unfinished jobs. If Muse already started generating, the PC only stops waiting — Muse may still generate it and count quota. Finished jobs cannot be cancelled.",
+      "Cancel one of your unfinished jobs. If Muse already started generating, the PC only stops waiting — Muse may still generate it and count quota. Finished jobs cannot be cancelled. A job in needs_review cannot be cancelled here — resolve it with muse_approve_job (resolution \"dismiss\" cancels it).",
     inputSchema: { type: "object", properties: { job_id: { type: "string" } }, required: ["job_id"], additionalProperties: false },
     outputSchema: jobOutput,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    write: true,
+  },
+  {
+    name: "muse_approve_job",
+    title: "Resolve a job waiting for review",
+    description:
+      "Resolve one of YOUR jobs whose status is needs_review — the app parked it because a send's outcome could not be verified (error AMBIGUOUS_SUBMIT), the result could not be downloaded (DOWNLOAD_FAILED), or a run was interrupted; nothing in Muse waits for a click, so you may resolve it like the user would in the app. resolution: \"import\" picks up the result Muse already made (no new send; only when the job has a Muse-side reference), \"resend\" queues the job again (Muse may already have the turn — it can then be generated twice), \"dismiss\" cancels the job. Omit resolution for the safe default: \"import\" when possible, else \"resend\". Read the job's error first so you know what you are approving. With wait_seconds (≤ 50) the call waits for the job to settle after a resend/import. Also resolves an extend step waiting in needs_review (pass the step's job_id).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        job_id: { type: "string" },
+        resolution: { type: "string", enum: ["import", "resend", "dismiss"], description: "How to resolve the review; omit for the default (import when possible, else resend)." },
+        wait_seconds: { type: "integer", minimum: 0, maximum: API_WAIT_MAX_S, default: 0 },
+      },
+      required: ["job_id"],
+      additionalProperties: false,
+    },
+    outputSchema: jobOutput,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     write: true,
   },
   {

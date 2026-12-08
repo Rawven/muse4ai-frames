@@ -111,6 +111,7 @@ export function toApiJob(
   locale?: Locale,
 ): ApiJob {
   const failed = j.state === "failed";
+  const review = j.state === "needs_review";
   const cancelledNote = j.state === "cancelled" ? j.errorMessage : null;
   return {
     id: j.id,
@@ -121,8 +122,10 @@ export function toApiJob(
     state: j.state,
     label: say(locale, JOB_LABEL[j.state])!,
     account: accountAlias,
-    error: failed && j.errorClass ? { code: j.errorClass, message: say(locale, j.errorMessage || ERROR_LABEL[j.errorClass])! } : null,
-    note: say(locale, cancelledNote ?? (j.state === "needs_review" ? "Đang chờ người dùng xem trong Muse4AI" : j.state === "retry_wait" ? j.errorMessage : null)),
+    // A job waiting for review also exposes why it waits (its error class + the recorded reason), not only a
+    // generic note: the caller must know what it is approving when it resolves the review (approve endpoint).
+    error: (failed || review) && j.errorClass ? { code: j.errorClass, message: say(locale, j.errorMessage || ERROR_LABEL[j.errorClass])! } : null,
+    note: say(locale, cancelledNote ?? (review ? (j.errorMessage || "Đang chờ người dùng xem trong Muse4AI") : j.state === "retry_wait" ? j.errorMessage : null)),
     needs_human: j.state === "needs_review",
     created_at: iso(j.createdAt)!,
     updated_at: iso(j.updatedAt)!,
