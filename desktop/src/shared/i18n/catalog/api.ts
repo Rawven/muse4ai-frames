@@ -161,6 +161,7 @@ export default {
   "Chế độ khung đầu/cuối (frames) chỉ có trên Muse": "First/last-frame mode (frames) is only available on Muse",
   "Mode \"frames\" cần `first_frame_id` và `last_frame_id`": "Mode \"frames\" requires `first_frame_id` and `last_frame_id`",
   "`duration_seconds` chỉ dùng cho video": "`duration_seconds` is only for video",
+  "`aspect_ratio` chỉ dùng cho video": "`aspect_ratio` is only for video",
   "`first_frame_id`/`last_frame_id` không dùng kèm các trường ảnh tham chiếu khác": "`first_frame_id`/`last_frame_id` cannot be used with the other reference fields",
   "`reference_ids` không dùng kèm `reference_id` hoặc `reference_asset_id`": "`reference_ids` cannot be used with `reference_id` or `reference_asset_id`",
   "Chế độ “Từ ảnh” cần `reference_id` hoặc `reference_asset_id`": "“From image” mode requires `reference_id` or `reference_asset_id`",

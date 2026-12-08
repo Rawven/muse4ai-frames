@@ -6,7 +6,7 @@ import path from "node:path";
 export type SqliteModule = typeof import("node:sqlite");
 export type Database = import("node:sqlite").DatabaseSync;
 
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 /** WAL + synchronous=NORMAL: a committed write survives the app process being killed (AC-JOB-04). */
 export const CONNECTION_PRAGMAS = "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=OFF; PRAGMA busy_timeout=5000;";
@@ -260,6 +260,11 @@ ALTER TABLE jobs ADD COLUMN duration_s INTEGER;
   // mode decides). The path actually used stays in exec_path — the demand and the fact are separate records.
   10: `
 ALTER TABLE jobs ADD COLUMN exec_pref TEXT;
+`,
+  // Caller-set video aspect ratio (API `aspect_ratio`): one of the ASPECT_RATIOS strings; NULL = not requested.
+  // Stored so the sent message (which renders it, like duration_s) can be reproduced exactly for reconcile.
+  11: `
+ALTER TABLE jobs ADD COLUMN aspect_ratio TEXT;
 `,
 };
 

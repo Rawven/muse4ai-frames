@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DURATION_MAX_S, DURATION_MIN_S, REF_MAX_PER_JOB, REPEAT_MAX, REPEAT_MIN } from "../constants";
+import { ASPECT_RATIOS, DURATION_MAX_S, DURATION_MIN_S, REF_MAX_PER_JOB, REPEAT_MAX, REPEAT_MIN } from "../constants";
 import type { ChainPlan, ExtendMode } from "../types";
 import { EXTEND_DIRECTIVE_MAX, EXTEND_TARGET_MAX_S, EXTEND_TARGET_MIN_S, EXTEND_TARGET_STEP_S, normaliseDirective } from "../vibes";
 import { API_IDEMPOTENCY_MAX, API_LIST_MAX, API_WAIT_MAX_S } from "./constants";
@@ -27,6 +27,8 @@ export const createJobSchema = z
      * take it). Absent or "auto" = the account's own mode decides, exactly as before.
      */
     execution_path: z.enum(["auto", "http", "ui"]).optional(),
+    /** Optional video aspect ratio; rendered into the message Muse receives (no structured size input exists). */
+    aspect_ratio: z.enum(ASPECT_RATIOS).optional(),
     repeat: z.number().int().optional(),
     account: z.string().min(1).max(100).optional(),
     site: z.enum(["muse", "vibes"]).optional(),
@@ -72,6 +74,8 @@ export interface NormalisedCreate {
   duration_seconds?: number;
   /** Present only when the caller sent it, so fingerprints of requests without it stay as before (R27). */
   execution_path?: "auto" | "http" | "ui";
+  /** Present only when the caller sent it, so fingerprints of requests without it stay as before (R27). */
+  aspect_ratio?: (typeof ASPECT_RATIOS)[number];
   repeat: number;
   account: string;
   /** Present only for Vibes, so the fingerprint of a Muse request is the same as before rev 6 (R27). */
@@ -104,12 +108,14 @@ export function normaliseCreate(b: CreateJobBody): NormalisedCreate {
       last_frame_id: b.last_frame_id,
       ...(b.duration_seconds !== undefined ? { duration_seconds: b.duration_seconds } : {}),
       ...(b.execution_path !== undefined ? { execution_path: b.execution_path } : {}),
+      ...(b.aspect_ratio !== undefined ? { aspect_ratio: b.aspect_ratio } : {}),
       repeat,
       account: (b.account ?? "auto").trim() || "auto",
     };
   }
   if (b.mode === "frames") throw invalid("Mode \"frames\" cần `first_frame_id` và `last_frame_id`", "mode");
   if (b.duration_seconds !== undefined && b.kind !== "video") throw invalid("`duration_seconds` chỉ dùng cho video", "duration_seconds");
+  if (b.aspect_ratio !== undefined && b.kind !== "video") throw invalid("`aspect_ratio` chỉ dùng cho video", "aspect_ratio");
   const ids = b.reference_ids ?? (b.reference_id ? [b.reference_id] : []);
   const hasRef = !!(ids.length || b.reference_asset_id);
   if (b.reference_id && b.reference_asset_id) throw invalid("Chỉ gửi một trong `reference_id` hoặc `reference_asset_id`", "reference_id");
@@ -130,6 +136,7 @@ export function normaliseCreate(b: CreateJobBody): NormalisedCreate {
     ...(b.reference_ids ? { reference_ids: ids } : {}),
     ...(b.duration_seconds !== undefined ? { duration_seconds: b.duration_seconds } : {}),
     ...(b.execution_path !== undefined ? { execution_path: b.execution_path } : {}),
+    ...(b.aspect_ratio !== undefined ? { aspect_ratio: b.aspect_ratio } : {}),
     repeat,
     account: (b.account ?? "auto").trim() || "auto",
     ...(b.site === "vibes" ? { site: "vibes" as const } : {}),
@@ -248,6 +255,7 @@ export const mcpGenerateSchema = z
     last_frame_id: z.string().min(1).max(100).optional(),
     duration_seconds: z.number().int().min(DURATION_MIN_S).max(DURATION_MAX_S).optional(),
     execution_path: z.enum(["auto", "http", "ui"]).optional(),
+    aspect_ratio: z.enum(ASPECT_RATIOS).optional(),
     repeat: z.number().int().optional(),
     account: z.string().min(1).max(100).optional(),
     site: z.enum(["muse", "vibes"]).optional(),

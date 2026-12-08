@@ -999,6 +999,7 @@ export class Coordinator {
       mode: job.mode,
       prompt: job.prompt,
       durationSeconds: job.durationSeconds,
+      aspectRatio: job.aspectRatio,
       referencePaths: job.referenceIds.map((id) => this.repo.getRef(id)?.path).filter((p): p is string => !!p),
       referenceMedia: job.referenceIds.some((id) => this.repo.getRef(id)?.mime === "video/mp4") ? "video" as const : "image" as const,
     };
@@ -1831,6 +1832,8 @@ export class Coordinator {
     durationSeconds?: number | null;
     /** Optional caller-demanded path (API `execution_path`); the job is never sent on the other path. */
     execPref?: ExecMode | null;
+    /** Optional caller-set video aspect ratio (API `aspect_ratio`); rendered into the sent message. */
+    aspectRatio?: string | null;
     accountPref: string;
     repeat: number;
     clientRequestId: string;
@@ -1894,6 +1897,7 @@ export class Coordinator {
           referenceIds: refIds,
           durationSeconds: input.durationSeconds ?? null,
           execPref: input.execPref ?? null,
+          aspectRatio: input.aspectRatio ?? null,
           accountPref: input.accountPref,
           state: "queued",
           priority: input.api ? PRIORITY_BATCH : PRIORITY_STANDALONE,

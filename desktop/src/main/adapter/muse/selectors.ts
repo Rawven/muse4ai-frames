@@ -92,22 +92,37 @@ export function classifyMuseReply(text: string): MuseReplyClass {
   return "unknown";
 }
 
+/** Orientation words for the caller-set aspect ratios (ASPECT_RATIOS), so the message names the shape plainly. */
+const ASPECT_ORIENTATION: Record<string, string> = {
+  "16:9": "landscape",
+  "9:16": "portrait",
+  "1:1": "square",
+  "4:3": "landscape",
+  "3:4": "portrait",
+  "3:2": "landscape",
+  "2:3": "portrait",
+};
+
 /** Muse picks the mode from the message itself (no mode buttons). */
-export function buildMessage(kind: JobKind, mode: JobMode, prompt: string, referenceMedia?: "image" | "video", durationSeconds?: number | null): string {
+export function buildMessage(kind: JobKind, mode: JobMode, prompt: string, referenceMedia?: "image" | "video", durationSeconds?: number | null, aspectRatio?: string | null): string {
   // First/last-frame transition. Neither path (direct channel nor UI) has a structured frame input — a turn is
   // text + attachments — so the two frames' roles are stated as an explicit directive: the attachments arrive in
   // role order (first frame first, last frame second) and the wording forbids the reference-group reading that
   // made Muse drop the closing frame. With no duration requested the other templates stay byte-identical.
   if (kind === "video" && mode === "frames") {
     const duration = durationSeconds ? ` The video must be exactly ${durationSeconds} seconds long.` : "";
-    return `Generate a short video using the first-frame/last-frame transition (start/end frame mode): the FIRST attached image is the opening frame of the video and the SECOND attached image is the closing frame. Start the video exactly on the first attached image and end it exactly on the second attached image, interpolating the motion smoothly between the two. Use the video model's start-frame and end-frame inputs for these two images in these roles — do not treat them as ordinary reference images, do not swap their order, and do not end on any other image.${duration} ${prompt}`;
+    const aspect = aspectRatio ? ` The video must have an aspect ratio of ${aspectRatio} (${ASPECT_ORIENTATION[aspectRatio] ?? aspectRatio}).` : "";
+    return `Generate a short video using the first-frame/last-frame transition (start/end frame mode): the FIRST attached image is the opening frame of the video and the SECOND attached image is the closing frame. Start the video exactly on the first attached image and end it exactly on the second attached image, interpolating the motion smoothly between the two. Use the video model's start-frame and end-frame inputs for these two images in these roles — do not treat them as ordinary reference images, do not swap their order, and do not end on any other image.${duration}${aspect} ${prompt}`;
   }
   const duration = kind === "video" && durationSeconds ? ` The video must be exactly ${durationSeconds} seconds long.` : "";
-  if (kind === "video" && mode === "reference" && referenceMedia === "video") return `Edit the attached video according to this request and return the edited MP4 video, not a still image. Use the uploaded video as the source, not a newly imagined scene: ${prompt}${duration}`;
+  // The aspect ratio is a template-layer request like the duration: neither path has a structured size input,
+  // so the wanted shape is stated in the message. With no ratio requested the templates stay byte-identical.
+  const aspect = kind === "video" && aspectRatio ? ` The video must have an aspect ratio of ${aspectRatio} (${ASPECT_ORIENTATION[aspectRatio] ?? aspectRatio}).` : "";
+  if (kind === "video" && mode === "reference" && referenceMedia === "video") return `Edit the attached video according to this request and return the edited MP4 video, not a still image. Use the uploaded video as the source, not a newly imagined scene: ${prompt}${duration}${aspect}`;
   if (kind === "image" && mode === "text") return `Generate an image: ${prompt}`;
   if (kind === "image" && mode === "reference") return `Edit the attached image: ${prompt}`;
-  if (kind === "video" && mode === "text") return `Generate a short video: ${prompt}${duration}`;
-  return `Animate the attached image into a short video, using it as the first frame: ${prompt}${duration}`;
+  if (kind === "video" && mode === "text") return `Generate a short video: ${prompt}${duration}${aspect}`;
+  return `Animate the attached image into a short video, using it as the first frame: ${prompt}${duration}${aspect}`;
 }
 
 export const CHROME_UA = (chromeVersion: string) =>

@@ -302,6 +302,8 @@ export interface Job {
    * decides, exactly as before. Distinct from `execPath`, the path a send actually used.
    */
   execPref: ExecMode | null;
+  /** Caller-set video aspect ratio (API `aspect_ratio`, one of ASPECT_RATIOS); null = not requested. Rendered into the sent message like `durationSeconds` — Muse has no structured size input on either path. */
+  aspectRatio: string | null;
   accountPref: string;
   accountId: string | null;
   state: JobState;

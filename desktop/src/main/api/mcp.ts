@@ -335,6 +335,7 @@ export class McpHandler {
         }
         if (a.duration_seconds !== undefined) body.duration_seconds = a.duration_seconds;
         if (a.execution_path !== undefined) body.execution_path = a.execution_path;
+        if (a.aspect_ratio !== undefined) body.aspect_ratio = a.aspect_ratio;
         if (a.repeat !== undefined) body.repeat = a.repeat;
         if (a.account !== undefined) body.account = a.account;
         if (a.site !== undefined) body.site = a.site;

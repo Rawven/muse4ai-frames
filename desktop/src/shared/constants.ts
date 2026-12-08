@@ -24,6 +24,15 @@ export const REPEAT_MAX = 4;
 export const DURATION_MIN_S = 2;
 export const DURATION_MAX_S = 40;
 
+/**
+ * Optional caller-set video aspect ratio (`aspect_ratio` on job create). Like the duration, there is no
+ * structured size input on either path — the ratio is rendered into the message Muse receives — so this list
+ * is the set of shapes Muse video is known to answer to; anything else is refused at the API instead of being
+ * written into a prompt it would ignore.
+ */
+export const ASPECT_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"] as const;
+export type AspectRatio = (typeof ASPECT_RATIOS)[number];
+
 export const PRE_SUBMIT_RETRY_DELAYS_MS = [30_000, 120_000]; // R4: 2 retries
 export const DOWNLOAD_RETRY_DELAYS_MS = [5_000, 15_000, 45_000]; // R4: up to 3 download retries
 

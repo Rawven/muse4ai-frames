@@ -121,6 +121,7 @@ const JOB_COLS: Record<string, string> = {
   referenceIds: "reference_ids",
   durationSeconds: "duration_s",
   execPref: "exec_pref",
+  aspectRatio: "aspect_ratio",
   kind: "kind",
   mode: "mode",
   boundAccountId: "bound_account_id",
@@ -525,6 +526,7 @@ export class Repo {
     referenceIds: J(r.reference_ids, []) as string[],
     durationSeconds: N(r.duration_s),
     execPref: ((r.exec_pref as string) ?? null) as Job["execPref"],
+    aspectRatio: (r.aspect_ratio as string) ?? null,
     accountPref: String(r.account_pref),
     accountId: (r.account_id as string) ?? null,
     state: r.state as JobState,
@@ -572,6 +574,7 @@ export class Repo {
     referenceIds: string[];
     durationSeconds?: number | null;
     execPref?: Job["execPref"];
+    aspectRatio?: string | null;
     accountPref: string;
     state: JobState;
     priority: number;
@@ -592,9 +595,9 @@ export class Repo {
     const id = randomUUID();
     this.db
       .prepare(
-        `INSERT INTO jobs(id,batch_id,kind,mode,prompt,reference_ids,duration_s,exec_pref,account_pref,state,priority,client_request_id,api_key_id,api_fingerprint,
+        `INSERT INTO jobs(id,batch_id,kind,mode,prompt,reference_ids,duration_s,exec_pref,aspect_ratio,account_pref,state,priority,client_request_id,api_key_id,api_fingerprint,
            site,operation,bound_account_id,source_asset_id,chain_id,step_index,extend_mode,directive,conversation_id,created_at,updated_at,rev)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         id,
@@ -605,6 +608,7 @@ export class Repo {
         JSON.stringify(j.referenceIds),
         j.durationSeconds ?? null,
         j.execPref ?? null,
+        j.aspectRatio ?? null,
         j.accountPref,
         j.state,
         j.priority,

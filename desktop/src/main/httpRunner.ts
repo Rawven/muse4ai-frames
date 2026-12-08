@@ -703,8 +703,8 @@ export function attachmentName(ref: { filename?: string | null; sha256: string; 
 }
 
 /** The exact text sent for a job (reconcile matches on it); a video reference picks the edit-video template like the UI path. */
-export function sentText(job: Pick<JobRow, "kind" | "mode" | "prompt" | "durationSeconds">, referenceMedia?: "image" | "video"): string {
-  return job.kind === "chat" ? job.prompt : buildMessage(job.kind, job.mode, job.prompt, referenceMedia, job.durationSeconds);
+export function sentText(job: Pick<JobRow, "kind" | "mode" | "prompt" | "durationSeconds" | "aspectRatio">, referenceMedia?: "image" | "video"): string {
+  return job.kind === "chat" ? job.prompt : buildMessage(job.kind, job.mode, job.prompt, referenceMedia, job.durationSeconds, job.aspectRatio);
 }
 
 /**

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { MigrationError, openDatabase, readSchemaVersion, SCHEMA_VERSION } from "../src/main/db";
+import { MigrationError, openDatabase, readSchemaVersion } from "../src/main/db";
 import { Repo } from "../src/main/repo";
 import { sqlite } from "./helpers";
 
@@ -29,9 +29,8 @@ function seedV9(db: Db) {
 
 describe("store schema 9 → 10", () => {
   it("backs up first, adds only jobs.exec_pref, and keeps every row", () => {
-    expect(SCHEMA_VERSION).toBe(10);
     const { file, backups } = v9Store(seedV9);
-    const v10 = openDatabase(sqlite, file, backups);
+    const v10 = openDatabase(sqlite, file, backups, { targetVersion: 10 });
     expect(v10.migratedFrom).toBe(9);
     expect(path.basename(v10.backupPath!)).toMatch(/^before-v10-from-v9-\d+\.sqlite$/);
     expect(readSchemaVersion(v10.db)).toBe(10);
@@ -41,15 +40,17 @@ describe("store schema 9 → 10", () => {
     // Rows written by the old build read back with no path demanded.
     expect(repo.getJob("j1")).toMatchObject({ mode: "reference", execPref: null });
     expect(repo.getJob("j2")).toMatchObject({ mode: "text", execPref: null });
-    // A job with a demanded path round-trips through the store.
-    const made = repo.insertJob({ batchId: null, kind: "video", mode: "text", prompt: "đi tới cánh cửa", referenceIds: [], execPref: "http", accountPref: "auto", state: "queued", priority: 0, clientRequestId: null, now: 5 });
-    expect(repo.getJob(made.id)).toMatchObject({ mode: "text", execPref: "http" });
+    // The new column stores a demanded path (raw SQL: this test pins the v10 store, while the current
+    // Repo.insertJob already writes the v11 column too).
+    v10.db.prepare("INSERT INTO jobs(id,kind,mode,prompt,reference_ids,exec_pref,state,account_pref,priority,created_at,updated_at,rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run("j3", "video", "text", "đi tới cánh cửa", "[]", "http", "queued", "auto", 0, 5, 5, 12);
+    expect(repo.getJob("j3")).toMatchObject({ mode: "text", execPref: "http" });
     v10.db.close();
   });
 
   it("a build that only knows v9 refuses the v10 store", () => {
     const { file, backups } = v9Store(seedV9);
-    openDatabase(sqlite, file, backups).db.close();
+    openDatabase(sqlite, file, backups, { targetVersion: 10 }).db.close();
     let err: unknown;
     try {
       openDatabase(sqlite, file, backups, { targetVersion: 9 });

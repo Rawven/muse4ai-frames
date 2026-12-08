@@ -13,6 +13,8 @@ export interface SubmitSpec {
   referenceMedia?: "image" | "video";
   /** Caller-set video length in seconds; the message template renders it (no structured duration input exists). */
   durationSeconds?: number | null;
+  /** Caller-set video aspect ratio (e.g. "9:16"); the message template renders it like the duration. */
+  aspectRatio?: string | null;
 }
 
 export interface MediaRef {
