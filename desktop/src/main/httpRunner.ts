@@ -10,7 +10,7 @@ import { AdapterError, sleep, throwIfAborted, AbortedError } from "./adapter/typ
 import { ChannelError, type HttpChannel } from "./adapter/muse/httpChannel";
 import { INLINE_DOC_MAX_BYTES, UploadError } from "../shared/gateway/upload";
 import { classifyGatewaySignal } from "./adapter/muse/httpProtocol";
-import { buildMessage, characterDirectives, classifyMuseReply } from "./adapter/muse/selectors";
+import { buildMessage, characterDirectives, classifyMuseReply, quotaResetAt } from "./adapter/muse/selectors";
 import { buildMuseExtendMessage, museSandboxLocator, MUSE_EXTEND_TIMEOUT_MS } from "../shared/museExtend";
 import type { ExecutionManager } from "./execution";
 import { InvalidMediaError, type MediaStore } from "./media";
@@ -585,11 +585,14 @@ export class HttpJobRunner {
     const wanted = wantedMedia(job.kind, files).filter((f) => !source || (museSandboxLocator(f.path) !== source.output && !earlier.has(f.path)));
     if (!wanted.length) {
       // R6/R64 — what a finished reply without the requested file means (same rules as the UI path).
-      const other = files.length && job.kind === "video" && files.some((f) => f.mime?.startsWith("image/"));
-      if (other) throw new TurnFailed("UNKNOWN", "Muse trả về ảnh thay vì video");
       const text = turn.assistant?.text ?? "";
       const cls = classifyMuseReply(text);
-      if (cls === "quota") throw new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", { afterSend: true });
+      // Quota is judged first (classifyMuseReply's own order): a limit reply can arrive with a still image
+      // attached instead of the video, and judging the image first would record an unexplained UNKNOWN, leave
+      // the account unmarked and let callers keep burning attempts (live 08/12: extend steps in a quota drain).
+      if (cls === "quota") throw new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", { afterSend: true, resetAt: quotaResetAt(text, this.o.now()) });
+      const other = files.length && job.kind === "video" && files.some((f) => f.mime?.startsWith("image/"));
+      if (other) throw new TurnFailed("UNKNOWN", "Muse trả về ảnh thay vì video");
       if (cls === "refused") throw new TurnFailed("CONTENT_REFUSED", text.slice(0, 300) || ERROR_LABEL.CONTENT_REFUSED);
       if (cls === "provider_error" || turn.status === "failed") throw new TurnFailed("PROVIDER_ERROR", `Muse gặp lỗi kỹ thuật, chưa tạo được tệp${text ? `: “${text.slice(0, 160)}”` : ""}`);
       if (cls === "media_pending") throw new TurnFailed("UNKNOWN", "Muse báo đã tạo tệp nhưng lượt không có tệp nào", true);

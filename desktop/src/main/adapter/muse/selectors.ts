@@ -1,4 +1,5 @@
 import type { JobKind, JobMode } from "../../../shared/types";
+import { resetLabelToTime } from "../../../shared/quota";
 export { buildMuseExtendMessage, MUSE_EXTEND_TEMPLATE_VERSION } from "../../../shared/museExtend";
 
 // The ONLY place that knows Muse's web URLs, selectors, texts and prompt templates (AGENTS.md).
@@ -43,7 +44,7 @@ export const SEL = {
 export const TEXT = {
   login: /log in or create an account|\blog in\b|\bsign in\b|create an account|use another account|登录|登入/i,
   connecting: "Connecting...",
-  quota: /out of credits|usage limit|limit reached|token limit|weekly limit (?:reached|hit)|you've reached your|额度不足|积分不足|达到上限/i,
+  quota: /out of credits|out of usage|usage limit|limit reached|token limit|weekly limit (?:reached|hit)|weekly limit resets|you've reached your|hit your (?:weekly |usage )?limit|额度不足|积分不足|达到上限|已达上限|使用上限|额度(?:已)?用完|hết hạn mức|đạt giới hạn/i,
   deliveryFailed: /Still sending|Delivery not confirmed|正在发送|未确认送达/i,
   removeAttachment: /remove\s*attachment|移除附件|删除附件/i,
   send: /发送|send/i,
@@ -90,6 +91,16 @@ export function classifyMuseReply(text: string): MuseReplyClass {
   if (TEXT.providerError.test(t)) return "provider_error";
   if (TEXT.mediaReport.test(t) || TEXT.mediaOffer.test(t)) return "media_pending";
   return "unknown";
+}
+
+/**
+ * The reset moment a limit reply itself names (“Weekly limit resets on Nov 2”, or the Chinese equivalent), as a
+ * timestamp — null when the reply names none. Same parsing as the Usage panel read, so a reply-reported limit
+ * blocks the account until Muse's own reset instead of the 60-minute default.
+ */
+export function quotaResetAt(text: string, now: number): number | null {
+  const label = (TEXT.quotaReset.exec(String(text ?? "")) ?? TEXT.quotaResetZh.exec(String(text ?? "")))?.[1]?.trim();
+  return label ? resetLabelToTime(label, now) : null;
 }
 
 /** Orientation words for the caller-set aspect ratios (ASPECT_RATIOS), so the message names the shape plainly. */

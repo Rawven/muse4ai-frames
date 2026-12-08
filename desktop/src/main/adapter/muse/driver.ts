@@ -12,6 +12,7 @@ import {
   MUSE_TURNS_FN,
   buildMuseExtendMessage,
   classifyMuseReply,
+  quotaResetAt,
   MUSE_EXTEND_TEMPLATE_VERSION,
   buildMessage,
   characterDirectives,
@@ -35,11 +36,11 @@ import {
  * A finished Muse reply without the requested file → the error class (R6, rev 7.1 R64). A technical failure Muse
  * reports itself is definitive (nothing was made; the account is fine) and never resent automatically.
  */
-export function replyError(text: string): AdapterError {
+export function replyError(text: string, now?: number): AdapterError {
   const quote = `“${String(text ?? "").trim().slice(0, 160)}”`;
   switch (classifyMuseReply(text)) {
     case "quota":
-      return new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", { afterSend: true });
+      return new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", { afterSend: true, resetAt: now === undefined ? undefined : quotaResetAt(text, now) });
     case "provider_error":
       return new AdapterError("PROVIDER_ERROR", `Muse gặp lỗi kỹ thuật, chưa tạo được tệp: ${quote}`, { afterSend: true, definitive: true });
     default:
@@ -503,7 +504,7 @@ export class MuseDriver implements MuseAdapter {
       }
       if (!quietSince) quietSince = this.now();
       const quietFor = this.now() - quietSince;
-      if (TEXT.quota.test(s.agentText)) throw new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", { afterSend: true });
+      if (TEXT.quota.test(s.agentText)) throw new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", { afterSend: true, resetAt: quotaResetAt(s.agentText, this.now()) });
       if (fresh.length) {
         // Only media of the other kind (e.g. a still image for a video job): hand it to the coordinator after the grace.
         const k = allSources(fresh).join("|");
@@ -516,7 +517,7 @@ export class MuseDriver implements MuseAdapter {
       }
       const graceOver = quietFor >= TIMEOUTS.refusalGrace[kind] && quietFor >= TIMEOUTS.refusalPolls * TIMEOUTS.pollMs;
       // Muse said its own tool/service failed (upstream 502, INTERNAL …): nothing will arrive — not a refusal (R64).
-      if (graceOver && classifyMuseReply(s.agentText) === "provider_error") throw replyError(s.agentText);
+      if (graceOver && classifyMuseReply(s.agentText) === "provider_error") throw replyError(s.agentText, this.now());
       const threadRef = remoteRef ?? (s.path.startsWith("/thread/") ? s.path : null);
       if (graceOver && !reloaded && threadRef) {
         // Reply in, no attachment seen: open the thread once more before judging — a result Muse finished on a page
@@ -538,7 +539,7 @@ export class MuseDriver implements MuseAdapter {
       }
       // Says it produced a file, or offers to animate the result — keep waiting for the attachment.
       if (TEXT.mediaReport.test(s.agentText) || TEXT.mediaOffer.test(s.agentText)) continue;
-      if (graceOver) throw replyError(s.agentText);
+      if (graceOver) throw replyError(s.agentText, this.now());
     }
     throw new AdapterError("AMBIGUOUS_SUBMIT", "Quá thời gian chờ Muse trả kết quả", { afterSend: true });
   }
@@ -741,11 +742,11 @@ export class MuseDriver implements MuseAdapter {
         await this.wait(TIMEOUTS.pollMs, hooks.signal);
         continue;
       }
-      if (TEXT.quota.test(a.answerText)) throw new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", afterSend);
+      if (TEXT.quota.test(a.answerText)) throw new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", { ...afterSend, resetAt: quotaResetAt(a.answerText, this.now()) });
       const quietFor = this.now() - quietSince;
       if (quietFor >= TIMEOUTS.refusalGrace.video) {
         const c = classifyMuseReply(a.answerText);
-        if (c === "provider_error" || c === "refused") throw replyError(a.answerText);
+        if (c === "provider_error" || c === "refused") throw replyError(a.answerText, this.now());
         if (!reloaded) {
           // A file finished on a hidden page may only show after a fresh load (same as generate).
           reloaded = true;
