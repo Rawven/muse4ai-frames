@@ -85,7 +85,7 @@ describe("HTTP path — a limit reply is QUOTA_LIMIT, with or without a stray im
     expect(acc.stateUntil).toBe(nov2());
   });
 
-  it("no files + a reply with no limit signal stays UNKNOWN and the account is NOT marked", async () => {
+  it("no files + a reply with no limit signal is UNSTRUCTURED_REPLY (round 6) and the account is NOT marked", async () => {
     h = makeHarness({
       gw: () => ({ reply: () => ({ text: "I could not finish that video, please try again." }) }),
     });
@@ -94,7 +94,10 @@ describe("HTTP path — a limit reply is QUOTA_LIMIT, with or without a stray im
     await until(() => settled(id));
     const j = job(h, id);
     expect(j.state).toBe("failed");
-    expect(j.errorClass).toBe("UNKNOWN");
+    // Round 4's conservative criterion is unchanged (no limit signal ⇒ NOT quota, account unmarked); round 6
+    // names the landing precisely: an unstructured reply, with the classification facts stored in details.
+    expect(j.errorClass).toBe("UNSTRUCTURED_REPLY");
+    expect(j.errorDetails).toMatchObject({ stage: "collect", manifest: "missing", replyClass: "text_only", mediaSeen: { image: 0, video: 0, file: 0 }, wantedKind: "video" });
     expect(h.repo.getAccount(A)!.state).not.toBe("limit_reached");
   });
 });

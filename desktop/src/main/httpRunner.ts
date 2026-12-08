@@ -5,12 +5,14 @@ import type { SendItem } from "../shared/gateway/bridge";
 import { sessionSaysDone, turnLooksDone, TERMINAL_STATUS, type GwEvent, type GwFile, type GwHistory, type GwTurn } from "../shared/gateway/events";
 import type { HttpReason } from "../shared/execution";
 import { ERROR_LABEL } from "../shared/jobMachine";
-import type { Asset, ErrorClass, JobState } from "../shared/types";
+import { classifyNoMediaOutcome, routeViolationDetails } from "../shared/errorContract";
+import { parseJobResult } from "../shared/museResult";
+import type { Asset, ErrorClass, JobErrorDetails, JobState } from "../shared/types";
 import { AdapterError, sleep, throwIfAborted, AbortedError } from "./adapter/types";
 import { ChannelError, type HttpChannel } from "./adapter/muse/httpChannel";
 import { INLINE_DOC_MAX_BYTES, UploadError } from "../shared/gateway/upload";
 import { classifyGatewaySignal } from "./adapter/muse/httpProtocol";
-import { buildMessage, characterDirectives, classifyMuseReply, quotaResetAt } from "./adapter/muse/selectors";
+import { buildMessage, characterDirectives, quotaResetAt, replyTextClass } from "./adapter/muse/selectors";
 import { buildMuseExtendMessage, museSandboxLocator, MUSE_EXTEND_TIMEOUT_MS } from "../shared/museExtend";
 import type { ExecutionManager } from "./execution";
 import { InvalidMediaError, type MediaStore } from "./media";
@@ -72,6 +74,8 @@ class TurnFailed extends Error {
     readonly cls: ErrorClass,
     message: string,
     readonly review = false,
+    /** Round 6 — the structured failure facts stored on the job with the error. */
+    readonly details: JobErrorDetails | null = null,
   ) {
     super(message);
   }
@@ -91,7 +95,7 @@ export class HttpJobRunner {
     if (!acc) return;
     const mode = acc.execMode;
     const extend = job.operation === "extend";
-    if (!reconcile) job = this.o.setJob(job, "preparing", { accountId, execPath: "http", startedAt: this.o.now(), attemptNo: job.attemptNo + 1, errorClass: null, errorMessage: null, stateUntil: null });
+    if (!reconcile) job = this.o.setJob(job, "preparing", { accountId, execPath: "http", startedAt: this.o.now(), attemptNo: job.attemptNo + 1, errorClass: null, errorMessage: null, errorDetails: null, stateUntil: null });
     const attemptId = this.o.repo.insertAttempt({ jobId, accountId, proxyId: acc.proxyId, phase: reconcile ? "reconcile" : extend ? "extend" : "generate", startedAt: this.o.now(), path: "http" });
     const seen = new Set<HttpReason>(); // R89: at most one failure event of each kind per job
     const fail = (reason: HttpReason) => {
@@ -209,7 +213,7 @@ export class HttpJobRunner {
       }
       if (e instanceof TurnFailed) {
         this.o.repo.endAttempt(attemptId, { endedAt: this.o.now(), outcome: e.review ? "review" : "failed", errorClass: e.cls, note: e.message });
-        this.o.setJob(jobId, e.review ? "needs_review" : "failed", { errorClass: e.cls, errorMessage: e.message });
+        this.o.setJob(jobId, e.review ? "needs_review" : "failed", { errorClass: e.cls, errorMessage: e.message, errorDetails: e.details });
         this.o.repo.releaseConversationTurn(jobId);
         return;
       }
@@ -294,7 +298,7 @@ export class HttpJobRunner {
   /** The exact text this job sends (and reconcile/tracking match on): the extend template for an extend step. */
   private text(job: JobRow, accountId: string): string {
     if (job.operation !== "extend") return sentText(job, this.refMedia(job));
-    return buildMuseExtendMessage(this.extendSource(job, accountId).output, job.extendMode ?? "auto", job.directive, { characters: job.characters, povLock: job.povLock });
+    return buildMuseExtendMessage(this.extendSource(job, accountId).output, job.extendMode ?? "auto", job.directive, { characters: job.characters, povLock: job.povLock, toolRoute: job.toolRoute });
   }
 
   /** The `gw:` Muse source of an extend step's video, owned by this account; otherwise the step cannot run here. */
@@ -488,7 +492,7 @@ export class HttpJobRunner {
           // R94/AC-GW-10: this read was the last; a turn still running is never taken as done (partial text was
           // returned as the answer before 01/11) and never resent — it goes to review.
           if (turn && (turnLooksDone(turn) || sessionDone)) return result();
-          throw new TurnFailed("UNKNOWN", `Muse chưa xong sau ${Math.round(timeout / 60_000)} phút`, true);
+          throw new TurnFailed("UNKNOWN", `Muse chưa xong sau ${Math.round(timeout / 60_000)} phút`, true, { stage: "follow", manifest: "missing", manifestStatus: null, manifestCode: null, replyClass: null, mediaSeen: null, wantedKind: null, toolRoute: null, executedVia: null, routeViolation: false, retryAfterAt: null, replyExcerpt: null });
         }
       }
     } finally {
@@ -544,7 +548,7 @@ export class HttpJobRunner {
     }
     this.o.media().cleanupStaging(jobId);
     if (!cut.text && shas.length === 0) {
-      this.o.setJob(jobId, "failed", { errorClass: "EMPTY_RESPONSE", errorMessage: ERROR_LABEL.EMPTY_RESPONSE });
+      this.o.setJob(jobId, "failed", { errorClass: "EMPTY_RESPONSE", errorMessage: ERROR_LABEL.EMPTY_RESPONSE, errorDetails: { stage: "collect", manifest: "missing", manifestStatus: null, manifestCode: null, replyClass: "empty", mediaSeen: { image: 0, video: 0, file: files.length }, wantedKind: null, toolRoute: job.toolRoute, executedVia: null, routeViolation: false, retryAfterAt: null, replyExcerpt: null } });
       this.o.repo.releaseConversationTurn(jobId);
       return;
     }
@@ -583,21 +587,63 @@ export class HttpJobRunner {
     // Live 03/11: an extend reply re-attaches the source MP4 next to the cumulative one. Only a new file can be the
     // result: not the source locator, not a file of an earlier turn, and (after download) not a byte copy of the source.
     const wanted = wantedMedia(job.kind, files).filter((f) => !source || (museSandboxLocator(f.path) !== source.output && !earlier.has(f.path)));
+    const text = turn.assistant?.text ?? "";
+    const parsed = parseJobResult(text);
     if (!wanted.length) {
-      // R6/R64 — what a finished reply without the requested file means (same rules as the UI path).
-      const text = turn.assistant?.text ?? "";
-      const cls = classifyMuseReply(text);
-      // Quota is judged first (classifyMuseReply's own order): a limit reply can arrive with a still image
-      // attached instead of the video, and judging the image first would record an unexplained UNKNOWN, leave
-      // the account unmarked and let callers keep burning attempts (live 08/12: extend steps in a quota drain).
-      if (cls === "quota") throw new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", { afterSend: true, resetAt: quotaResetAt(text, this.o.now()) });
-      const other = files.length && job.kind === "video" && files.some((f) => f.mime?.startsWith("image/"));
-      if (other) throw new TurnFailed("UNKNOWN", "Muse trả về ảnh thay vì video");
-      if (cls === "refused") throw new TurnFailed("CONTENT_REFUSED", text.slice(0, 300) || ERROR_LABEL.CONTENT_REFUSED);
-      if (cls === "provider_error" || turn.status === "failed") throw new TurnFailed("PROVIDER_ERROR", `Muse gặp lỗi kỹ thuật, chưa tạo được tệp${text ? `: “${text.slice(0, 160)}”` : ""}`);
-      if (cls === "media_pending") throw new TurnFailed("UNKNOWN", "Muse báo đã tạo tệp nhưng lượt không có tệp nào", true);
-      throw new TurnFailed("UNKNOWN", "Muse không trả về tệp nào");
+      // Round 6 — what a finished reply without the requested file means, classified from the reply itself
+      // (shared/errorContract): its result manifest first, then its free-text class, then the media facts.
+      // Quota is still judged before the wrong-media fact (a limit reply can arrive with a still image
+      // attached; judging the image first would leave the account unmarked — live 08/12 quota drain).
+      const outcome = classifyNoMediaOutcome({
+        stage: "collect",
+        manifest: parsed,
+        textClass: replyTextClass(text),
+        textResetAt: quotaResetAt(text, this.o.now()),
+        mediaSeen: countMedia(files),
+        wantedKind: job.kind === "video" ? "video" : "image",
+        toolRoute: job.toolRoute,
+        replyText: text,
+        turnFailed: turn.status === "failed",
+        now: this.o.now(),
+      });
+      if (outcome.code === "QUOTA_LIMIT") throw new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", { afterSend: true, resetAt: outcome.details.retryAfterAt, details: outcome.details });
+      const message =
+        outcome.code === "WRONG_MEDIA_TYPE"
+          ? job.kind === "video"
+            ? "Muse trả về ảnh thay vì video"
+            : "Muse trả về video thay vì ảnh"
+          : outcome.code === "CONTENT_REFUSED"
+            ? text.slice(0, 300) || ERROR_LABEL.CONTENT_REFUSED
+            : outcome.code === "PROVIDER_ERROR"
+              ? `Muse gặp lỗi kỹ thuật, chưa tạo được tệp${text ? `: “${text.slice(0, 160)}”` : ""}`
+              : outcome.code === "MEDIA_CLAIMED_MISSING"
+                ? "Muse báo đã tạo tệp nhưng lượt không có tệp nào"
+                : outcome.code === "EMPTY_RESPONSE"
+                  ? ERROR_LABEL.EMPTY_RESPONSE
+                  : "Muse không trả về tệp nào";
+      throw new TurnFailed(outcome.code, message, outcome.review, outcome.details);
     }
+    // Round 6 — the manifest against the media: a FAILED manifest with the file nevertheless in the turn is
+    // a contradiction a human judges (needs_review), never a silent take or drop; and the manifest's
+    // executed_via is audited against the task sheet's tool_route before anything is collected.
+    if (parsed.state === "ok" && parsed.manifest.status === "failed" && parsed.manifest.error) {
+      const outcome = classifyNoMediaOutcome({
+        stage: "collect",
+        manifest: parsed,
+        textClass: replyTextClass(text),
+        textResetAt: quotaResetAt(text, this.o.now()),
+        mediaSeen: countMedia(files),
+        wantedKind: job.kind === "video" ? "video" : "image",
+        toolRoute: job.toolRoute,
+        replyText: text,
+        turnFailed: turn.status === "failed",
+        now: this.o.now(),
+      });
+      if (outcome.code === "QUOTA_LIMIT") throw new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", { afterSend: true, resetAt: outcome.details.retryAfterAt, details: outcome.details });
+      throw new TurnFailed(outcome.code, `Muse báo không tạo được tệp nhưng lượt có tệp: ${parsed.manifest.error.message ?? parsed.manifest.error.code}`, true, outcome.details);
+    }
+    const violation = routeViolationDetails({ stage: "collect", manifest: parsed, toolRoute: job.toolRoute, replyText: text });
+    if (violation) throw new TurnFailed("ROUTE_VIOLATION", `Muse chạy qua kênh “${violation.executedVia ?? "?"}” thay vì “${job.toolRoute}” như phiếu việc yêu cầu`, true, violation);
     // R58 — an extend step accepts exactly one new video with a valid workspace locator; anything else goes to review
     // (never re-sent), like the UI path. Candidates are fetched first so nothing ambiguous reaches the library.
     let picked: { f: GwFile; bytes: Uint8Array | null }[] = wanted.map((f) => ({ f, bytes: null }));
@@ -706,8 +752,21 @@ export function attachmentName(ref: { filename?: string | null; sha256: string; 
 }
 
 /** The exact text sent for a job (reconcile matches on it); a video reference picks the edit-video template like the UI path. */
-export function sentText(job: Pick<JobRow, "kind" | "mode" | "prompt" | "durationSeconds" | "aspectRatio"> & Partial<Pick<JobRow, "characters" | "povLock" | "referenceIds">>, referenceMedia?: "image" | "video"): string {
-  return job.kind === "chat" ? job.prompt : buildMessage(job.kind, job.mode, job.prompt, referenceMedia, job.durationSeconds, job.aspectRatio, characterDirectives(job.characters ?? null, job.referenceIds?.length ?? 0), job.povLock ?? false);
+export function sentText(job: Pick<JobRow, "kind" | "mode" | "prompt" | "durationSeconds" | "aspectRatio"> & Partial<Pick<JobRow, "characters" | "povLock" | "referenceIds" | "toolRoute">>, referenceMedia?: "image" | "video"): string {
+  return job.kind === "chat" ? job.prompt : buildMessage(job.kind, job.mode, job.prompt, referenceMedia, job.durationSeconds, job.aspectRatio, characterDirectives(job.characters ?? null, job.referenceIds?.length ?? 0), job.povLock ?? false, job.toolRoute ?? "builtin", (job.referenceIds?.length ?? 0) - (job.characters ?? []).filter((c) => c.referenceId).length);
+}
+
+/** Round 6 — the turn's files counted by kind, the media facts of the error contract. */
+export function countMedia(files: GwFile[]): { image: number; video: number; file: number } {
+  let image = 0;
+  let video = 0;
+  let file = 0;
+  for (const f of files) {
+    if (f.mime?.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(f.path)) video++;
+    else if (f.mime?.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(f.path)) image++;
+    else file++;
+  }
+  return { image, video, file };
 }
 
 /**

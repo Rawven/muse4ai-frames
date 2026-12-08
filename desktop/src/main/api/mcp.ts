@@ -338,6 +338,7 @@ export class McpHandler {
         if (a.aspect_ratio !== undefined) body.aspect_ratio = a.aspect_ratio;
         if (a.characters !== undefined) body.characters = a.characters;
         if (a.pov_lock !== undefined) body.pov_lock = a.pov_lock;
+        if (a.tool_route !== undefined) body.tool_route = a.tool_route;
         if (a.repeat !== undefined) body.repeat = a.repeat;
         if (a.account !== undefined) body.account = a.account;
         if (a.site !== undefined) body.site = a.site;
@@ -415,7 +416,7 @@ export class McpHandler {
         s.requireScope(ctx, "generate");
         const a = parseOrThrow(mcpExtendSchema, args);
         const body: Record<string, unknown> = {};
-        for (const k of ["mode", "directive", "times", "target_seconds", "characters", "pov_lock", "execution_path"] as const) if (a[k] !== undefined) body[k] = a[k];
+        for (const k of ["mode", "directive", "times", "target_seconds", "characters", "pov_lock", "execution_path", "tool_route"] as const) if (a[k] !== undefined) body[k] = a[k];
         // rev 7.1 R65: exactly one source selector — an output you own, or a conversation whose head you own.
         const r = a.conversation_id ? s.extendConversation(ctx, a.conversation_id, body, a.request_id ?? null, req.base) : s.extend(ctx, a.asset_id!, body, a.request_id ?? null, req.base);
         let chain = r.chain;
@@ -478,7 +479,11 @@ function jobLine(j: ApiJob): string {
     .filter((o) => o.download_url)
     .map((o) => (o.kind === "file" ? `\n  file ${o.filename ?? o.asset_id} (${o.bytes} bytes): ${o.download_url}` : `\n  ${o.kind} ${o.width}×${o.height}: ${o.download_url}`))
     .join("");
-  const err = j.error ? ` — ${j.error.code}: ${j.error.message}` : j.note ? ` — ${j.note}` : "";
+  const err = j.error
+    ? ` — ${j.error.code}: ${j.error.message} [retryable=${j.error.retryable}${j.error.retry_after != null ? `, retry_after=${j.error.retry_after}s` : ""}, account=${j.error.details.account ?? "?"}, path=${j.error.details.execution_path ?? "?"}, attempt=${j.error.details.attempt}, reply=${j.error.details.reply_class ?? "?"}, manifest=${j.error.details.manifest ?? "?"}${j.error.details.route_violation ? ", ROUTE VIOLATION" : ""}]`
+    : j.note
+      ? ` — ${j.note}`
+      : "";
   const conv = j.kind === "chat" && j.conversation_id ? ` conversation_id=${j.conversation_id}` : "";
   const answer = j.result ? `\nMuse answered${j.result.text_truncated ? " (cut at 1 MiB — full text is the .md output)" : ""}:\n${j.result.text.slice(0, 20_000)}${j.result.text.length > 20_000 ? "\n[…see structured result.text]" : ""}` : "";
   return `job ${j.id}: ${j.status} (${j.label})${conv}${err}${answer}${out}`;

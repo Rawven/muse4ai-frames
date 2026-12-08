@@ -96,34 +96,43 @@ describe("characters — message template", () => {
     );
     const text = buildMessage("video", "frames", "推门", undefined, null, null, chars, false);
     expect(text).toContain("the FIRST attached image is the opening frame");
-    expect(text).toContain("Attached image 3 is 阿哲: whenever this character appears on screen it must be this exact person — do not generate any other person in their place. 小柯: 只闻其声，永不入画。 推门");
+    // Round 6: the cast travels in the JSON task sheet — frames as roles 1–2, the pictured character bound
+    // to attachment 3 in both `references` and `characters`, the voice-only character without an attachment.
+    expect(text).toContain('"references":[{"attachment":1,"role":"first_frame"},{"attachment":2,"role":"last_frame"},{"attachment":3,"role":"character","name":"阿哲"}]');
+    expect(text).toContain('"characters":[{"name":"阿哲","attachment":3,"appearance":"whenever this character appears on screen it must be this exact person — do not generate any other person in their place"},{"name":"小柯","appearance":"只闻其声，永不入画。"}]');
+    expect(text).toContain("推门");
   });
 
   it("reference mode: the character picture follows the job's own reference", () => {
     const chars = characterDirectives([{ name: "阿哲", referenceId: "c1", appearance: "露脸时必须是这张脸" }], 2);
-    expect(buildMessage("video", "reference", "走动", undefined, null, null, chars)).toBe(
-      "Animate the attached image into a short video, using it as the first frame: 走动 Attached image 2 is 阿哲: 露脸时必须是这张脸.",
-    );
+    const text = buildMessage("video", "reference", "走动", undefined, null, null, chars, undefined, undefined, 1);
+    expect(text.startsWith("Animate the attached image into a short video, using it as the first frame: 走动")).toBe(true);
+    expect(text).toContain('"references":[{"attachment":1,"role":"reference"},{"attachment":2,"role":"character","name":"阿哲"}]');
+    expect(text).toContain('"characters":[{"name":"阿哲","attachment":2,"appearance":"露脸时必须是这张脸"}]');
   });
 
-  it("pov_lock renders its own discipline paragraph, independent of the character table", () => {
-    expect(buildMessage("video", "text", "环顾", undefined, null, null, null, true)).toBe(
-      "Generate a short video: 环顾 Point-of-view lock: the camera is the protagonist's eyes — the protagonist's body and face must never appear in any frame, the video must never cut to a third-person view, and no other person may appear on screen.",
-    );
-    expect(buildMessage("video", "text", "环顾", undefined, null, null, null, false)).toBe("Generate a short video: 环顾");
+  it("pov_lock renders as a task-sheet field, independent of the character table", () => {
+    expect(buildMessage("video", "text", "环顾", undefined, null, null, null, true)).toContain('"pov_lock":true');
+    expect(buildMessage("video", "text", "环顾", undefined, null, null, null, false)).not.toContain('"pov_lock"');
   });
 
-  it("without characters or pov_lock every template stays byte-identical", () => {
-    expect(buildMessage("video", "text", "x")).toBe("Generate a short video: x");
-    expect(buildMessage("video", "reference", "x")).toBe("Animate the attached image into a short video, using it as the first frame: x");
-    expect(buildMessage("video", "frames", "x")).toBe(
-      "Generate a short video using the first-frame/last-frame transition (start/end frame mode): the FIRST attached image is the opening frame of the video and the SECOND attached image is the closing frame. Start the video exactly on the first attached image and end it exactly on the second attached image, interpolating the motion smoothly between the two. Use the video model's start-frame and end-frame inputs for these two images in these roles — do not treat them as ordinary reference images, do not swap their order, and do not end on any other image. x",
-    );
-    // Image jobs never gain the paragraphs even if called with them.
-    expect(buildMessage("image", "text", "x", undefined, null, null, [{ name: "阿哲", appearance: null, attachment: 1 }], true)).toBe("Generate an image: x");
+  it("without characters or pov_lock the sheet carries neither field", () => {
+    const plain = buildMessage("video", "text", "x");
+    expect(plain.startsWith("Generate a short video: x")).toBe(true);
+    expect(plain).not.toContain('"characters"');
+    expect(plain).not.toContain('"pov_lock"');
+    expect(buildMessage("video", "reference", "x").startsWith("Animate the attached image into a short video, using it as the first frame: x")).toBe(true);
+    const frames = buildMessage("video", "frames", "x");
+    expect(frames).toContain("the FIRST attached image is the opening frame of the video and the SECOND attached image is the closing frame");
+    expect(frames).toContain('"references":[{"attachment":1,"role":"first_frame"},{"attachment":2,"role":"last_frame"}]');
+    // Image jobs never gain the cast/POV fields even if called with them.
+    const img = buildMessage("image", "text", "x", undefined, null, null, [{ name: "阿哲", appearance: null, attachment: 1 }], true);
+    expect(img.startsWith("Generate an image: x")).toBe(true);
+    expect(img).not.toContain('"characters"');
+    expect(img).not.toContain('"pov_lock"');
   });
 
-  it("the channel's sent text reproduces the paragraphs from the stored job", () => {
+  it("the channel's sent text reproduces the sheet from the stored job", () => {
     const text = sentText({
       kind: "video",
       mode: "frames",
@@ -134,9 +143,9 @@ describe("characters — message template", () => {
       povLock: true,
       referenceIds: ["f1", "f2", "c1"],
     });
-    expect(text).toContain("Attached image 3 is 阿哲:");
-    expect(text).toContain("Point-of-view lock:");
-    expect(text.indexOf("Point-of-view lock:")).toBeGreaterThan(text.indexOf("Attached image 3"));
+    expect(text).toContain('"attachment":3,"role":"character","name":"阿哲"');
+    expect(text).toContain('"characters":[{"name":"阿哲","attachment":3');
+    expect(text).toContain('"pov_lock":true');
   });
 });
 
@@ -173,8 +182,8 @@ describe("characters — coordinator storage", () => {
       { name: "小柯", referenceId: null, appearance: "只闻其声，永不入画。" },
     ]);
     expect(j.povLock).toBe(true);
-    // The stored job reproduces the exact sent text: the character picture is attachment 2.
-    expect(sentText(j)).toContain("Attached image 2 is 阿哲:");
+    // The stored job reproduces the exact sent text: the character picture is attachment 2 in the sheet.
+    expect(sentText(j)).toContain('"attachment":2,"role":"character","name":"阿哲"');
   });
 
   it("coexists with frames mode: the pair stays first, the character picture third", () => {
@@ -186,7 +195,7 @@ describe("characters — coordinator storage", () => {
     const j = job(h, id);
     expect(j.mode).toBe("frames");
     expect(j.referenceIds).toEqual([first.id, last.id, face.id]);
-    expect(sentText(j)).toContain("Attached image 3 is 阿哲:");
+    expect(sentText(j)).toContain('"attachment":3,"role":"character","name":"阿哲"');
   });
 
   it("refuses a video as a character picture and one picture in two roles", () => {

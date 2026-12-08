@@ -135,6 +135,7 @@ export const TOOLS: ToolDef[] = [
           description: "Character table (video only): who may appear in the video, as whom, under which rule. Each character is named explicitly in the message sent to Muse — a template-layer directive like duration_seconds, so it guarantees the roles are stated, not that Muse never breaks them.",
         },
         pov_lock: { type: "boolean", description: "POV discipline (video only): the message states that the camera is the protagonist's eyes — the protagonist's body and face never appear, no third-person cut, no other person on screen." },
+        tool_route: { type: "string", enum: ["builtin", "muse4ai"], default: "builtin", description: "Tool route written into the JSON task sheet sent to the Muse session agent: \"builtin\" (default) = the agent must use its own built-in generation tool, in one hop, and must NOT call Muse4AI back; \"muse4ai\" = the agent may call Muse4AI. The reply manifest's executed_via is audited against it; a mismatch lands the job in needs_review with error code ROUTE_VIOLATION." },
         repeat: { type: "integer", minimum: 1, maximum: 4, default: 1, description: "Number of separate jobs with the same prompt." },
         account: { type: "string", description: "Muse account alias to use, or 'auto' (default)." },
         site: {
@@ -265,6 +266,7 @@ export const TOOLS: ToolDef[] = [
         characters: { type: "array", minItems: 1, maxItems: CHARACTERS_MAX, items: { type: "object", additionalProperties: false, required: ["name"], properties: { name: { type: "string" }, reference_id: { type: "string" }, appearance: { type: "string" } } }, description: "Optional (Muse chains only): the standing cast every step's message names — same shape and rules as muse_generate's characters. An extend send carries no attachments, so a pictured character is named by words (name + rule), never by attachment position." },
         pov_lock: { type: "boolean", description: "Optional (Muse chains only): every step's message states the POV discipline — the camera is the protagonist's eyes, no third-person cut, no other person on screen." },
         execution_path: { type: "string", enum: ["auto", "http", "ui"], default: "auto", description: "Optional (Muse chains only): demand one execution path for the steps. A step is pinned to the path that made its source, so this is a guard — a demand for the other path is refused at creation, never silently rerouted." },
+        tool_route: { type: "string", enum: ["builtin", "muse4ai"], default: "builtin", description: "Optional (Muse chains only): the tool route every step's task sheet demands (see muse_generate's tool_route)." },
         request_id: { type: "string", maxLength: 100, description: "Idempotency key: same request_id + same input returns the same chain." },
         wait_seconds: { type: "integer", minimum: 0, maximum: API_WAIT_MAX_S, default: 0, description: "Optionally wait up to this many seconds for the chain to stop." },
       },

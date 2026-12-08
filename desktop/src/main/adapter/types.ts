@@ -1,4 +1,4 @@
-import type { CapabilityKey, ErrorClass, ExtendMode, JobCharacter, JobKind, JobMode, Quota } from "../../shared/types";
+import type { CapabilityKey, ErrorClass, ExtendMode, JobCharacter, JobErrorDetails, JobKind, JobMode, Quota, ToolRoute } from "../../shared/types";
 import type { AuthMeResponse } from "../../shared/vibes";
 import type { MuseCheckpoint, MuseExtendExtra } from "../../shared/museExtend";
 
@@ -19,6 +19,8 @@ export interface SubmitSpec {
   characters?: JobCharacter[] | null;
   /** Caller-set POV discipline; the message template renders it like the duration. */
   povLock?: boolean | null;
+  /** Round 6 — the tool route the task sheet orders the session agent to obey (default "builtin"). */
+  toolRoute?: ToolRoute | null;
 }
 
 export interface MediaRef {
@@ -82,6 +84,8 @@ export class AdapterError extends Error {
       definitive?: boolean;
       /** The service refused the request outright, so nothing was generated: safe to queue again (Vibes 429 on trigger). */
       notStarted?: boolean;
+      /** Round 6 — the structured failure facts (reply/manifest classification) stored on the job. */
+      details?: JobErrorDetails | null;
     } = {},
   ) {
     super(message);

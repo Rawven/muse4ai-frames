@@ -69,7 +69,60 @@ export type ErrorClass =
   | "ANOMALY_REPORTED"
   /** Startup policy: a job the previous process left unfinished was discarded at launch instead of resumed. */
   | "DISCARDED_ON_STARTUP"
+  /**
+   * Round 6 — the session agent's reply carried no usable structured result manifest (missing or malformed)
+   * and its free text matched no known failure class either, so the failure can only be reported as
+   * “unstructured reply” (details say what the reply actually was). Retryable like UNKNOWN, but a caller can
+   * tell it apart from a truly unclassified failure.
+   */
+  | "UNSTRUCTURED_REPLY"
+  /** Round 6 — the turn produced media, but none of the kind the job asked for (e.g. a still image for a video job). */
+  | "WRONG_MEDIA_TYPE"
+  /** Round 6 — the reply (or its result manifest) claims a file was produced, yet no file could be located in the turn. */
+  | "MEDIA_CLAIMED_MISSING"
+  /** Round 6 — the result manifest reports the task ran on a different tool route than the task sheet demanded (`tool_route`). */
+  | "ROUTE_VIOLATION"
   | "UNKNOWN";
+
+/**
+ * Round 6 — which generation tool the SESSION agent must use for a task (the `tool_route` of the JSON task
+ * sheet sent to Muse): "builtin" = the agent's own built-in generation tool, in one hop; "muse4ai" = the
+ * agent is explicitly allowed to call Muse4AI back. Default "builtin" — a task that arrives through Muse4AI
+ * must not bounce through Muse4AI a second time unless the caller demanded it.
+ */
+export type ToolRoute = "builtin" | "muse4ai";
+
+/**
+ * Round 6 — the structured facts stored with a job's failure (`Job.errorDetails`, API `error.details`): what
+ * the session actually answered, classified from the reply itself — never guessed. The API view merges these
+ * stored facts with the diagnostics it derives at read time (account, execution_path, attempt, elapsed_ms,
+ * kind/mode), so a caller can classify a failure without the server's logs.
+ */
+export interface JobErrorDetails {
+  /** Where the run stopped: "collect" (media collection), "observe" (page watch), "run" (coordinator), "follow" (turn wait). */
+  stage: string;
+  /** The reply's structured result manifest (`muse4ai.job_result/1`): parsed ok, absent, or present-but-invalid. */
+  manifest: "ok" | "missing" | "invalid";
+  /** When a manifest parsed: its own status word. */
+  manifestStatus?: "ok" | "failed" | null;
+  /** When a manifest reported a failure: its wire error code (e.g. "quota_exhausted"), before mapping to ErrorClass. */
+  manifestCode?: string | null;
+  /** The free-text reply's own classification (quota/refused/provider_error/media_pending/text_only/empty). */
+  replyClass?: string | null;
+  /** Media actually present in the finished turn, counted by kind. */
+  mediaSeen?: { image: number; video: number; file: number } | null;
+  /** The media kind the job was waiting for, when the failure is about media. */
+  wantedKind?: string | null;
+  /** The tool route the task sheet demanded / the channel the manifest says actually ran. */
+  toolRoute?: ToolRoute | null;
+  executedVia?: ToolRoute | null;
+  /** True when `executedVia` contradicts the demanded `toolRoute`. */
+  routeViolation?: boolean;
+  /** Epoch ms before which a retry is pointless, when known (a quota reset the reply or manifest named). */
+  retryAfterAt?: number | null;
+  /** A short excerpt of the reply that produced this classification (the reply is Muse's own text). */
+  replyExcerpt?: string | null;
+}
 
 export type ProxyScheme = "http" | "https" | "socks5";
 export type ProxyHealth = "untested" | "testing" | "healthy" | "failed";
@@ -143,6 +196,8 @@ export interface ExtendChain {
    * meet instead of silently sending on the other path. Null = not demanded.
    */
   execPref: ExecMode | null;
+  /** Round 6 — the tool route every step's task sheet demands (API `tool_route` on extend); steps copy it. */
+  toolRoute: ToolRoute;
   plan: ChainPlan;
   maxSteps: number;
   stepsDone: number;
@@ -338,6 +393,11 @@ export interface Job {
   characters: JobCharacter[] | null;
   /** Caller-set POV discipline (API `pov_lock`): the sent message forbids showing the protagonist and any third-person cut. */
   povLock: boolean;
+  /**
+   * Round 6 — the tool route the session agent must obey (API `tool_route`, default "builtin"): rendered into
+   * the JSON task sheet of the sent message; the result manifest's `executed_via` is checked against it.
+   */
+  toolRoute: ToolRoute;
   accountPref: string;
   accountId: string | null;
   state: JobState;
@@ -347,6 +407,8 @@ export interface Job {
   downloadAttempts: number;
   errorClass: ErrorClass | null;
   errorMessage: string | null;
+  /** Round 6 — structured facts of the failure (reply/manifest classification), when the failure recorded any. */
+  errorDetails: JobErrorDetails | null;
   remoteRef: string | null;
   submitIntentAt: number | null;
   acceptedAt: number | null;

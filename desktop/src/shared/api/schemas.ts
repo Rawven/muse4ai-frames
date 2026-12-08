@@ -52,6 +52,12 @@ export const createJobSchema = z
     characters: characterTableSchema,
     /** Optional POV discipline (video only): the message forbids showing the protagonist and any third-person cut. */
     pov_lock: z.boolean().optional(),
+    /**
+     * Round 6 — optional tool route for the session agent: "builtin" (default) = the agent must use its own
+     * built-in generation tool, in one hop; "muse4ai" = the agent may call Muse4AI back. The route is
+     * written into the job's JSON task sheet and the reply manifest's `executed_via` is audited against it.
+     */
+    tool_route: z.enum(["builtin", "muse4ai"]).optional(),
     repeat: z.number().int().optional(),
     account: z.string().min(1).max(100).optional(),
     site: z.enum(["muse", "vibes"]).optional(),
@@ -103,6 +109,8 @@ export interface NormalisedCreate {
   characters?: { name: string; reference_id?: string; appearance?: string }[];
   /** Present only when the caller sent it, so fingerprints of requests without it stay as before (R27). */
   pov_lock?: boolean;
+  /** Present only when the caller sent it, so fingerprints of requests without it stay as before (R27). */
+  tool_route?: "builtin" | "muse4ai";
   repeat: number;
   account: string;
   /** Present only for Vibes, so the fingerprint of a Muse request is the same as before rev 6 (R27). */
@@ -166,6 +174,7 @@ export function normaliseCreate(b: CreateJobBody): NormalisedCreate {
       ...(b.aspect_ratio !== undefined ? { aspect_ratio: b.aspect_ratio } : {}),
       ...(b.characters !== undefined ? { characters: b.characters } : {}),
       ...(b.pov_lock !== undefined ? { pov_lock: b.pov_lock } : {}),
+      ...(b.tool_route !== undefined ? { tool_route: b.tool_route } : {}),
       repeat,
       account: (b.account ?? "auto").trim() || "auto",
     };
@@ -196,6 +205,7 @@ export function normaliseCreate(b: CreateJobBody): NormalisedCreate {
     ...(b.aspect_ratio !== undefined ? { aspect_ratio: b.aspect_ratio } : {}),
     ...(b.characters !== undefined ? { characters: b.characters } : {}),
     ...(b.pov_lock !== undefined ? { pov_lock: b.pov_lock } : {}),
+    ...(b.tool_route !== undefined ? { tool_route: b.tool_route } : {}),
     repeat,
     account: (b.account ?? "auto").trim() || "auto",
     ...(b.site === "vibes" ? { site: "vibes" as const } : {}),
@@ -222,6 +232,8 @@ export const extendSchema = z
      * path that made its source, so a demand for the other path is refused at creation, never silently rerouted.
      */
     execution_path: z.enum(["auto", "http", "ui"]).optional(),
+    /** Round 6 — optional tool route (Muse chains only): every step's task sheet carries it; default "builtin". */
+    tool_route: z.enum(["builtin", "muse4ai"]).optional(),
   })
   .strict();
 export type ExtendBody = z.infer<typeof extendSchema>;
@@ -237,6 +249,8 @@ export interface NormalisedExtend {
   pov_lock?: boolean;
   /** Present only when the caller sent it, so fingerprints of requests without it stay as before (R27). */
   execution_path?: "auto" | "http" | "ui";
+  /** Present only when the caller sent it, so fingerprints of requests without it stay as before (R27). */
+  tool_route?: "builtin" | "muse4ai";
 }
 
 /** Exactly one of times / target_seconds (neither = times 1); directive only for mode "directive". */
@@ -263,6 +277,7 @@ export function normaliseExtend(assetId: string, b: ExtendBody, maxSteps: number
     ...(b.characters !== undefined ? { characters: b.characters } : {}),
     ...(b.pov_lock !== undefined ? { pov_lock: b.pov_lock } : {}),
     ...(b.execution_path !== undefined ? { execution_path: b.execution_path } : {}),
+    ...(b.tool_route !== undefined ? { tool_route: b.tool_route } : {}),
   };
 }
 
@@ -347,6 +362,7 @@ export const mcpGenerateSchema = z
     aspect_ratio: z.enum(ASPECT_RATIOS).optional(),
     characters: characterTableSchema,
     pov_lock: z.boolean().optional(),
+    tool_route: z.enum(["builtin", "muse4ai"]).optional(),
     repeat: z.number().int().optional(),
     account: z.string().min(1).max(100).optional(),
     site: z.enum(["muse", "vibes"]).optional(),
@@ -366,6 +382,7 @@ export const mcpExtendSchema = z
     characters: characterTableSchema,
     pov_lock: z.boolean().optional(),
     execution_path: z.enum(["auto", "http", "ui"]).optional(),
+    tool_route: z.enum(["builtin", "muse4ai"]).optional(),
     request_id: z.string().min(1).max(API_IDEMPOTENCY_MAX).regex(/^[\x20-\x7e]+$/, "chỉ ký tự ASCII in được").optional(),
     wait_seconds: z.number().int().min(0).max(API_WAIT_MAX_S).optional(),
   })

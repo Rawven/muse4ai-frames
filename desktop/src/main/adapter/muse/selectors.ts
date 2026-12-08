@@ -1,4 +1,4 @@
-import type { JobKind, JobMode } from "../../../shared/types";
+import type { JobKind, JobMode, ToolRoute } from "../../../shared/types";
 import { resetLabelToTime } from "../../../shared/quota";
 export { buildMuseExtendMessage, MUSE_EXTEND_TEMPLATE_VERSION } from "../../../shared/museExtend";
 
@@ -103,47 +103,75 @@ export function quotaResetAt(text: string, now: number): number | null {
   return label ? resetLabelToTime(label, now) : null;
 }
 
-/** Orientation words for the caller-set aspect ratios (ASPECT_RATIOS), so the message names the shape plainly. */
-const ASPECT_ORIENTATION: Record<string, string> = {
-  "16:9": "landscape",
-  "9:16": "portrait",
-  "1:1": "square",
-  "4:3": "landscape",
-  "3:4": "portrait",
-  "3:2": "landscape",
-  "2:3": "portrait",
-};
+/**
+ * Round 6 — the reply's class in the shared error contract's vocabulary (shared/errorContract): the
+ * classifier above, with "unknown" spelled "text_only" (a text reply no class matched) and an empty reply
+ * told apart from both.
+ */
+export function replyTextClass(text: string): import("../../../shared/errorContract").ReplyTextClass {
+  const t = String(text ?? "");
+  if (!t.trim()) return "empty";
+  const cls = classifyMuseReply(t);
+  return cls === "unknown" ? "text_only" : cls;
+}
 
 // The character / POV message paragraphs live in shared/messageText: the extend template (shared/museExtend)
 // renders the same words, so a chain step states the cast exactly like a generate job. Re-exported here so the
 // adapter's import sites keep one home.
 export { characterDirectives, type CharacterDirective } from "../../../shared/messageText";
-import { characterBlock, povBlock, type CharacterDirective } from "../../../shared/messageText";
+import { sheetCharacters, taskSheetText, type CharacterDirective, type TaskSheet, type TaskSheetReference } from "../../../shared/messageText";
 
-/** Muse picks the mode from the message itself (no mode buttons). */
-export function buildMessage(kind: JobKind, mode: JobMode, prompt: string, referenceMedia?: "image" | "video", durationSeconds?: number | null, aspectRatio?: string | null, characters?: CharacterDirective[] | null, povLock?: boolean | null): string {
-  // First/last-frame transition. Neither path (direct channel nor UI) has a structured frame input — a turn is
-  // text + attachments — so the two frames' roles are stated as an explicit directive: the attachments arrive in
-  // role order (first frame first, last frame second) and the wording forbids the reference-group reading that
-  // made Muse drop the closing frame. With no duration requested the other templates stay byte-identical.
+/**
+ * The message sent to the session agent (round 6): a one-line prose summary (the action + the caller's
+ * prompt) followed by the JSON task sheet that carries every parameter — attachment roles, duration,
+ * aspect ratio, the cast, the POV lock and the tool route — in the agent API's own field names, plus the
+ * tool-route obedience rule and the result-manifest requirement (shared/messageText). Neither path (direct
+ * channel nor UI) has a structured input for any of this — a turn is text + attachments — so the sheet is
+ * the structure: the agent is told the sheet is authoritative where it and the summary differ.
+ *
+ * `ownReferences` = how many of the turn's attachments are the job's own references (character pictures are
+ * the rest; their positions come from the character directives).
+ */
+export function buildMessage(kind: JobKind, mode: JobMode, prompt: string, referenceMedia?: "image" | "video", durationSeconds?: number | null, aspectRatio?: string | null, characters?: CharacterDirective[] | null, povLock?: boolean | null, toolRoute?: ToolRoute | null, ownReferences?: number): string {
+  if (kind !== "image" && kind !== "video") return `Animate the attached image into a short video, using it as the first frame: ${prompt}`;
+  const refs: TaskSheetReference[] = [];
+  const own = ownReferences ?? 0;
   if (kind === "video" && mode === "frames") {
-    const duration = durationSeconds ? ` The video must be exactly ${durationSeconds} seconds long.` : "";
-    const aspect = aspectRatio ? ` The video must have an aspect ratio of ${aspectRatio} (${ASPECT_ORIENTATION[aspectRatio] ?? aspectRatio}).` : "";
-    const cast = characterBlock(characters);
-    const pov = povBlock(povLock);
-    return `Generate a short video using the first-frame/last-frame transition (start/end frame mode): the FIRST attached image is the opening frame of the video and the SECOND attached image is the closing frame. Start the video exactly on the first attached image and end it exactly on the second attached image, interpolating the motion smoothly between the two. Use the video model's start-frame and end-frame inputs for these two images in these roles — do not treat them as ordinary reference images, do not swap their order, and do not end on any other image.${duration}${aspect}${cast}${pov} ${prompt}`;
+    refs.push({ attachment: 1, role: "first_frame" }, { attachment: 2, role: "last_frame" });
+  } else if (mode === "reference" && referenceMedia === "video") {
+    refs.push({ attachment: 1, role: "source_video" });
+    for (let i = 2; i <= own; i++) refs.push({ attachment: i, role: "reference" });
+  } else if (mode === "reference") {
+    for (let i = 1; i <= own; i++) refs.push({ attachment: i, role: "reference" });
   }
-  const duration = kind === "video" && durationSeconds ? ` The video must be exactly ${durationSeconds} seconds long.` : "";
-  // The aspect ratio is a template-layer request like the duration: neither path has a structured size input,
-  // so the wanted shape is stated in the message. With no ratio requested the templates stay byte-identical.
-  const aspect = kind === "video" && aspectRatio ? ` The video must have an aspect ratio of ${aspectRatio} (${ASPECT_ORIENTATION[aspectRatio] ?? aspectRatio}).` : "";
-  const cast = kind === "video" ? characterBlock(characters) : "";
-  const pov = kind === "video" ? povBlock(povLock) : "";
-  if (kind === "video" && mode === "reference" && referenceMedia === "video") return `Edit the attached video according to this request and return the edited MP4 video, not a still image. Use the uploaded video as the source, not a newly imagined scene: ${prompt}${duration}${aspect}${cast}${pov}`;
-  if (kind === "image" && mode === "text") return `Generate an image: ${prompt}`;
-  if (kind === "image" && mode === "reference") return `Edit the attached image: ${prompt}`;
-  if (kind === "video" && mode === "text") return `Generate a short video: ${prompt}${duration}${aspect}${cast}${pov}`;
-  return `Animate the attached image into a short video, using it as the first frame: ${prompt}${duration}${aspect}${cast}${pov}`;
+  for (const c of characters ?? []) if (c.attachment) refs.push({ attachment: c.attachment, role: "character", name: c.name });
+  refs.sort((a, b) => a.attachment - b.attachment);
+  const sheet: TaskSheet = {
+    schema: "muse4ai.task/1",
+    operation: "generate",
+    kind,
+    mode,
+    prompt,
+    tool_route: toolRoute ?? "builtin",
+    ...(refs.length ? { references: refs } : {}),
+    ...(kind === "video" && durationSeconds ? { duration_seconds: durationSeconds } : {}),
+    ...(kind === "video" && aspectRatio ? { aspect_ratio: aspectRatio } : {}),
+    ...(kind === "video" && characters?.length ? { characters: sheetCharacters(characters) } : {}),
+    ...(kind === "video" && povLock ? { pov_lock: true } : {}),
+    output: { kind, count: 1 },
+  };
+  const tail = taskSheetText(sheet);
+  // First/last-frame transition: the two frames' roles are stated as an explicit directive in the summary
+  // too — the attachments arrive in role order (first frame first, last frame second) and the wording
+  // forbids the reference-group reading that made Muse drop the closing frame.
+  if (kind === "video" && mode === "frames") {
+    return `Generate a short video using the first-frame/last-frame transition (start/end frame mode): the FIRST attached image is the opening frame of the video and the SECOND attached image is the closing frame. Start the video exactly on the first attached image and end it exactly on the second attached image, interpolating the motion smoothly between the two. Use the video model's start-frame and end-frame inputs for these two images in these roles — do not treat them as ordinary reference images, do not swap their order, and do not end on any other image. ${prompt}${tail}`;
+  }
+  if (kind === "video" && mode === "reference" && referenceMedia === "video") return `Edit the attached video according to this request and return the edited MP4 video, not a still image. Use the uploaded video as the source, not a newly imagined scene: ${prompt}${tail}`;
+  if (kind === "image" && mode === "text") return `Generate an image: ${prompt}${tail}`;
+  if (kind === "image" && mode === "reference") return `Edit the attached image: ${prompt}${tail}`;
+  if (kind === "video" && mode === "text") return `Generate a short video: ${prompt}${tail}`;
+  return `Animate the attached image into a short video, using it as the first frame: ${prompt}${tail}`;
 }
 
 export const CHROME_UA = (chromeVersion: string) =>

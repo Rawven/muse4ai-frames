@@ -7,12 +7,16 @@ import { parseTokenAmount, resetLabelToTime } from "../../../shared/quota";
 import type { SendTurn } from "../../../shared/execution";
 import type { CapabilityKey, JobKind, Quota } from "../../../shared/types";
 import { AbortedError, AdapterError, type MediaRef, type MuseAdapter, type ObserveHooks, type ObserveResult, type SubmitHooks, type SubmitResult, type SubmitSpec, sleep, throwIfAborted } from "../types";
+import { replyExcerpt } from "../../../shared/errorContract";
+import { manifestErrorClass, parseJobResult } from "../../../shared/museResult";
+import type { JobErrorDetails } from "../../../shared/types";
 import {
   ATTACHMENTS_FN,
   MUSE_TURNS_FN,
   buildMuseExtendMessage,
   classifyMuseReply,
   quotaResetAt,
+  replyTextClass,
   MUSE_EXTEND_TEMPLATE_VERSION,
   buildMessage,
   characterDirectives,
@@ -33,18 +37,56 @@ import {
 } from "./selectors";
 
 /**
- * A finished Muse reply without the requested file → the error class (R6, rev 7.1 R64). A technical failure Muse
- * reports itself is definitive (nothing was made; the account is fine) and never resent automatically.
+ * A finished Muse reply without the requested file → the error class (R6, rev 7.1 R64; round 6: the
+ * structured result manifest is read FIRST — it is the agent's own classified report — and the free-text
+ * classes only decide when the manifest is absent or invalid). A technical failure Muse reports itself is
+ * definitive (nothing was made; the account is fine) and never resent automatically. An unclassifiable
+ * unstructured reply lands UNSTRUCTURED_REPLY (definitive: the turn is over, the account is not at fault),
+ * no longer CONTENT_REFUSED — a refusal must actually read as one.
  */
 export function replyError(text: string, now?: number): AdapterError {
   const quote = `“${String(text ?? "").trim().slice(0, 160)}”`;
+  const at = now ?? Date.now();
+  const parsed = parseJobResult(text);
+  const base: JobErrorDetails = {
+    stage: "observe",
+    manifest: parsed.state,
+    manifestStatus: parsed.state === "ok" ? parsed.manifest.status : null,
+    manifestCode: parsed.state === "ok" ? (parsed.manifest.error?.code ?? null) : null,
+    replyClass: replyTextClass(text),
+    mediaSeen: null,
+    wantedKind: null,
+    toolRoute: null,
+    executedVia: parsed.state === "ok" ? parsed.manifest.executedVia : null,
+    routeViolation: false,
+    retryAfterAt: null,
+    replyExcerpt: replyExcerpt(text),
+  };
+  if (parsed.state === "ok" && parsed.manifest.status === "failed" && parsed.manifest.error) {
+    const m = parsed.manifest;
+    const cls = manifestErrorClass(m.error!.code);
+    const details: JobErrorDetails = {
+      ...base,
+      retryAfterAt: m.error!.resetAt ?? (m.error!.retryAfterS != null ? at + m.error!.retryAfterS * 1000 : null) ?? (m.error!.code === "quota_exhausted" ? quotaResetAt(text, at) : null),
+    };
+    if (cls === "QUOTA_LIMIT") return new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", { afterSend: true, resetAt: details.retryAfterAt, details });
+    return new AdapterError(cls, m.error!.message ? `Muse báo lỗi: ${m.error!.message}` : `Muse báo không tạo được tệp: ${quote}`, { afterSend: true, definitive: true, details });
+  }
   switch (classifyMuseReply(text)) {
     case "quota":
-      return new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", { afterSend: true, resetAt: now === undefined ? undefined : quotaResetAt(text, now) });
+      return new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", { afterSend: true, resetAt: now === undefined ? undefined : quotaResetAt(text, now), details: { ...base, retryAfterAt: now === undefined ? null : quotaResetAt(text, now) } });
     case "provider_error":
-      return new AdapterError("PROVIDER_ERROR", `Muse gặp lỗi kỹ thuật, chưa tạo được tệp: ${quote}`, { afterSend: true, definitive: true });
+      return new AdapterError("PROVIDER_ERROR", `Muse gặp lỗi kỹ thuật, chưa tạo được tệp: ${quote}`, { afterSend: true, definitive: true, details: base });
+    case "refused":
+      return new AdapterError("CONTENT_REFUSED", `Muse không tạo nội dung: ${quote}`, { afterSend: true, details: base });
+    case "media_pending":
+      // The reply claims a file (or a manifest says "ok") but this judgment only runs when none arrived.
+      return new AdapterError("MEDIA_CLAIMED_MISSING", `Muse báo đã tạo tệp nhưng lượt không có tệp nào: ${quote}`, { afterSend: true, definitive: true, details: base });
     default:
-      return new AdapterError("CONTENT_REFUSED", `Muse không tạo nội dung: ${quote}`, { afterSend: true });
+      if (parsed.state === "ok" && parsed.manifest.status === "ok") {
+        return new AdapterError("MEDIA_CLAIMED_MISSING", "Muse báo đã tạo tệp nhưng lượt không có tệp nào", { afterSend: true, definitive: true, details: base });
+      }
+      return new AdapterError("UNSTRUCTURED_REPLY", `Muse trả lời không theo cấu trúc kết quả: ${quote}`, { afterSend: true, definitive: true, details: base });
   }
 }
 
@@ -338,7 +380,7 @@ export class MuseDriver implements MuseAdapter {
     await this.load(MUSE.newThread);
     await this.waitReady(signal);
     if (spec.referencePaths.length) await this.attach(spec.referencePaths, signal, spec.referenceMedia === "video");
-    const message = buildMessage(spec.kind, spec.mode, spec.prompt, spec.referenceMedia, spec.durationSeconds, spec.aspectRatio, characterDirectives(spec.characters, spec.referencePaths.length), spec.povLock);
+    const message = buildMessage(spec.kind, spec.mode, spec.prompt, spec.referenceMedia, spec.durationSeconds, spec.aspectRatio, characterDirectives(spec.characters, spec.referencePaths.length), spec.povLock, spec.toolRoute, spec.referencePaths.length - (spec.characters ?? []).filter((c) => c.referenceId).length);
     await this.typePrompt(message);
 
     const sendUntil = this.now() + TIMEOUTS.sendButton;
@@ -504,7 +546,11 @@ export class MuseDriver implements MuseAdapter {
       }
       if (!quietSince) quietSince = this.now();
       const quietFor = this.now() - quietSince;
-      if (TEXT.quota.test(s.agentText)) throw new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", { afterSend: true, resetAt: quotaResetAt(s.agentText, this.now()) });
+      if (TEXT.quota.test(s.agentText)) throw new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", { afterSend: true, resetAt: quotaResetAt(s.agentText, this.now()), details: { stage: "observe", manifest: parseJobResult(s.agentText).state, manifestStatus: null, manifestCode: null, replyClass: "quota", mediaSeen: null, wantedKind: kind, toolRoute: null, executedVia: null, routeViolation: false, retryAfterAt: quotaResetAt(s.agentText, this.now()), replyExcerpt: replyExcerpt(s.agentText) } });
+      // Round 6 — a complete FAILED result manifest is the reply's own classified report: the turn is over,
+      // so judge it now instead of waiting out the no-attachment grace for a file that is not coming.
+      const manifestNow = parseJobResult(s.agentText);
+      if (manifestNow.state === "ok" && manifestNow.manifest.status === "failed") throw replyError(s.agentText, this.now());
       if (fresh.length) {
         // Only media of the other kind (e.g. a still image for a video job): hand it to the coordinator after the grace.
         const k = allSources(fresh).join("|");
@@ -792,7 +838,7 @@ export class MuseDriver implements MuseAdapter {
 
   async findByPrompt(spec: SubmitSpec, _since: number): Promise<string | null> {
     const norm = (s: string) => s.replace(/\s+/g, " ").trim();
-    const message = norm(buildMessage(spec.kind, spec.mode, spec.prompt, spec.referenceMedia, spec.durationSeconds, spec.aspectRatio, characterDirectives(spec.characters, spec.referencePaths.length), spec.povLock));
+    const message = norm(buildMessage(spec.kind, spec.mode, spec.prompt, spec.referenceMedia, spec.durationSeconds, spec.aspectRatio, characterDirectives(spec.characters, spec.referencePaths.length), spec.povLock, spec.toolRoute, spec.referencePaths.length - (spec.characters ?? []).filter((c) => c.referenceId).length));
     try {
       await this.load(MUSE.home);
       await this.wait(1500);

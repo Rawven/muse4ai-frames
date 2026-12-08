@@ -38,23 +38,26 @@ describe("aspect_ratio — API normalisation", () => {
 });
 
 describe("aspect_ratio — message template", () => {
-  it("states the wanted shape, with its orientation word, on every video template", () => {
-    expect(buildMessage("video", "text", "x", undefined, null, "16:9")).toBe("Generate a short video: x The video must have an aspect ratio of 16:9 (landscape).");
-    expect(buildMessage("video", "reference", "x", undefined, null, "9:16")).toContain("aspect ratio of 9:16 (portrait)");
-    expect(buildMessage("video", "reference", "x", "video", null, "1:1")).toContain("aspect ratio of 1:1 (square)");
-    expect(buildMessage("video", "frames", "x", undefined, 6, "9:16")).toContain("exactly 6 seconds long. The video must have an aspect ratio of 9:16 (portrait). x");
+  it("states the wanted shape in the task sheet on every video template (round 6: parameters travel as JSON)", () => {
+    expect(buildMessage("video", "text", "x", undefined, null, "16:9")).toContain('"aspect_ratio":"16:9"');
+    expect(buildMessage("video", "reference", "x", undefined, null, "9:16")).toContain('"aspect_ratio":"9:16"');
+    expect(buildMessage("video", "reference", "x", "video", null, "1:1")).toContain('"aspect_ratio":"1:1"');
+    const frames = buildMessage("video", "frames", "x", undefined, 6, "9:16");
+    expect(frames).toContain('"duration_seconds":6');
+    expect(frames).toContain('"aspect_ratio":"9:16"');
+    expect(frames).not.toContain("aspect ratio of");
   });
 
-  it("templates without a ratio stay byte-identical (and images never gain one)", () => {
-    expect(buildMessage("video", "text", "x")).toBe("Generate a short video: x");
-    expect(buildMessage("video", "text", "x", undefined, 6)).toBe("Generate a short video: x The video must be exactly 6 seconds long.");
-    expect(buildMessage("video", "reference", "x")).toBe("Animate the attached image into a short video, using it as the first frame: x");
-    expect(buildMessage("image", "text", "x", undefined, null, "16:9")).toBe("Generate an image: x");
+  it("templates without a ratio carry no aspect_ratio field (and images never gain one)", () => {
+    expect(buildMessage("video", "text", "x")).not.toContain('"aspect_ratio"');
+    expect(buildMessage("video", "text", "x", undefined, 6)).toContain('"duration_seconds":6');
+    expect(buildMessage("video", "reference", "x").startsWith("Animate the attached image into a short video, using it as the first frame: x")).toBe(true);
+    expect(buildMessage("image", "text", "x", undefined, null, "16:9")).not.toContain('"aspect_ratio"');
   });
 
   it("the channel's sent text carries the ratio from the stored job (reconcile reproduces it exactly)", () => {
     const text = sentText({ kind: "video", mode: "text", prompt: "x", durationSeconds: null, aspectRatio: "3:4" });
-    expect(text).toBe("Generate a short video: x The video must have an aspect ratio of 3:4 (portrait).");
+    expect(text).toContain('"aspect_ratio":"3:4"');
   });
 });
 

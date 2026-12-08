@@ -6,7 +6,7 @@ import path from "node:path";
 export type SqliteModule = typeof import("node:sqlite");
 export type Database = import("node:sqlite").DatabaseSync;
 
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 /** WAL + synchronous=NORMAL: a committed write survives the app process being killed (AC-JOB-04). */
 export const CONNECTION_PRAGMAS = "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=OFF; PRAGMA busy_timeout=5000;";
@@ -280,6 +280,14 @@ ALTER TABLE jobs ADD COLUMN pov_lock INTEGER;
 ALTER TABLE extend_chains ADD COLUMN characters TEXT;
 ALTER TABLE extend_chains ADD COLUMN pov_lock INTEGER;
 ALTER TABLE extend_chains ADD COLUMN exec_pref TEXT;
+`,
+  // Round 6 (structured return contract): a job's failure keeps the classified facts of the session reply
+  // (error_details, JSON JobErrorDetails), and every job/chain records the tool route its task sheet demands
+  // (tool_route: 'builtin' | 'muse4ai'; NULL on pre-contract rows reads as the 'builtin' default).
+  14: `
+ALTER TABLE jobs ADD COLUMN error_details TEXT;
+ALTER TABLE jobs ADD COLUMN tool_route TEXT;
+ALTER TABLE extend_chains ADD COLUMN tool_route TEXT;
 `,
 };
 

@@ -27,6 +27,7 @@ import type {
   RemoteSourceStatus,
   Settings,
   Site,
+  ToolRoute,
   VibesSite,
   VibesStatus,
 } from "../shared/types";
@@ -112,6 +113,8 @@ const JOB_COLS: Record<string, string> = {
   downloadAttempts: "download_attempts",
   errorClass: "error_class",
   errorMessage: "error_message",
+  errorDetails: "error_details",
+  toolRoute: "tool_route",
   remoteRef: "remote_ref",
   submitIntentAt: "submit_intent_at",
   acceptedAt: "accepted_at",
@@ -139,7 +142,7 @@ const JOB_COLS: Record<string, string> = {
   conversationId: "conversation_id",
 };
 const ASSET_COLS: Record<string, string> = { favorite: "favorite", trashedAt: "trashed_at", missing: "missing", path: "path" };
-const JSON_FIELDS = new Set(["capabilities", "quota", "failTimes", "referenceIds", "characters", "settings", "rows", "plan"]);
+const JSON_FIELDS = new Set(["capabilities", "quota", "failTimes", "referenceIds", "characters", "errorDetails", "settings", "rows", "plan"]);
 
 function toDb(key: string, v: unknown): unknown {
   if (JSON_FIELDS.has(key)) return v === null ? null : JSON.stringify(v);
@@ -221,6 +224,7 @@ const CHAIN_COLS: Record<string, string> = {
   characters: "characters",
   povLock: "pov_lock",
   execPref: "exec_pref",
+  toolRoute: "tool_route",
 };
 
 /** Asset rows with their remote source state (R45); the remote ids are not selected. */
@@ -545,6 +549,8 @@ export class Repo {
     downloadAttempts: Number(r.download_attempts),
     errorClass: (r.error_class as Job["errorClass"]) ?? null,
     errorMessage: (r.error_message as string) ?? null,
+    errorDetails: J(r.error_details, null) as Job["errorDetails"],
+    toolRoute: ((r.tool_route as string) ?? "builtin") as Job["toolRoute"],
     remoteRef: (r.remote_ref as string) ?? null,
     submitIntentAt: N(r.submit_intent_at),
     acceptedAt: N(r.accepted_at),
@@ -585,6 +591,7 @@ export class Repo {
     aspectRatio?: string | null;
     characters?: Job["characters"];
     povLock?: boolean;
+    toolRoute?: Job["toolRoute"];
     accountPref: string;
     state: JobState;
     priority: number;
@@ -605,9 +612,9 @@ export class Repo {
     const id = randomUUID();
     this.db
       .prepare(
-        `INSERT INTO jobs(id,batch_id,kind,mode,prompt,reference_ids,duration_s,exec_pref,aspect_ratio,characters,pov_lock,account_pref,state,priority,client_request_id,api_key_id,api_fingerprint,
+        `INSERT INTO jobs(id,batch_id,kind,mode,prompt,reference_ids,duration_s,exec_pref,aspect_ratio,characters,pov_lock,tool_route,account_pref,state,priority,client_request_id,api_key_id,api_fingerprint,
            site,operation,bound_account_id,source_asset_id,chain_id,step_index,extend_mode,directive,conversation_id,created_at,updated_at,rev)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         id,
@@ -621,6 +628,7 @@ export class Repo {
         j.aspectRatio ?? null,
         j.characters ? JSON.stringify(j.characters) : null,
         j.povLock ? 1 : 0,
+        j.toolRoute ?? "builtin",
         j.accountPref,
         j.state,
         j.priority,
@@ -1165,6 +1173,7 @@ export class Repo {
     characters: r.characters ? (J(r.characters, null) as JobCharacter[] | null) : null,
     povLock: r.pov_lock === 1 || r.pov_lock === true,
     execPref: (r.exec_pref as ExecMode | null) ?? null,
+    toolRoute: ((r.tool_route as string) ?? "builtin") as ToolRoute,
     plan: J(r.plan, { type: "steps", value: 1 }) as ChainPlan,
     maxSteps: Number(r.max_steps),
     stepsDone: Number(r.steps_done),
@@ -1193,6 +1202,7 @@ export class Repo {
     characters?: JobCharacter[] | null;
     povLock?: boolean;
     execPref?: ExecMode | null;
+    toolRoute?: ToolRoute;
     plan: ChainPlan;
     maxSteps: number;
     priority: number;
@@ -1204,10 +1214,10 @@ export class Repo {
     const id = randomUUID();
     this.db
       .prepare(
-        `INSERT INTO extend_chains(id,account_id,root_asset_id,mode,directive,plan,max_steps,steps_done,status,priority,api_key_id,client_request_id,api_fingerprint,created_at,updated_at,rev,site,characters,pov_lock,exec_pref)
-         VALUES(?,?,?,?,?,?,?,0,'running',?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO extend_chains(id,account_id,root_asset_id,mode,directive,plan,max_steps,steps_done,status,priority,api_key_id,client_request_id,api_fingerprint,created_at,updated_at,rev,site,characters,pov_lock,exec_pref,tool_route)
+         VALUES(?,?,?,?,?,?,?,0,'running',?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
-      .run(id, c.accountId, c.rootAssetId, c.mode, c.directive, JSON.stringify(c.plan), c.maxSteps, c.priority, c.apiKeyId, c.clientRequestId, c.apiFingerprint, c.now, c.now, this.nextRev(), c.site ?? "vibes", c.characters?.length ? JSON.stringify(c.characters) : null, c.povLock ? 1 : null, c.execPref ?? null);
+      .run(id, c.accountId, c.rootAssetId, c.mode, c.directive, JSON.stringify(c.plan), c.maxSteps, c.priority, c.apiKeyId, c.clientRequestId, c.apiFingerprint, c.now, c.now, this.nextRev(), c.site ?? "vibes", c.characters?.length ? JSON.stringify(c.characters) : null, c.povLock ? 1 : null, c.execPref ?? null, c.toolRoute ?? "builtin");
     return this.getChain(id)!;
   }
   getChain(id: string): ChainRow | null {

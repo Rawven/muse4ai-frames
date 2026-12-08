@@ -1,7 +1,7 @@
 import { tl, type Locale } from "../i18n";
 import type { ExecMode } from "../execution";
-import { ERROR_LABEL, JOB_LABEL, TERMINAL } from "../jobMachine";
-import type { Asset, ChainPlan, ChainStatus, ExtendMode, Job, JobState } from "../types";
+import { ERROR_LABEL, isRetryableError, JOB_LABEL, TERMINAL } from "../jobMachine";
+import type { Asset, ChainPlan, ChainStatus, ExtendMode, Job, JobState, ToolRoute } from "../types";
 
 /** R122: app-made words in a view (label, note, error message, stop reason) in the caller's language; Muse/user text stays. */
 const say = (locale: Locale | undefined, vi: string | null): string | null => (vi === null ? null : locale ? tl(locale, vi) : vi);
@@ -62,6 +62,42 @@ export interface ApiOutput {
   filename: string | null;
 }
 
+/**
+ * Round 6 — the structured error contract (REST and MCP share this exact shape): a closed-enum `code`,
+ * whether a caller may retry, when a retry makes sense (`retry_after`, seconds from the read moment), and
+ * `details` — the diagnostics derived at read time (account, execution_path, attempt, elapsed_ms, kind/mode)
+ * merged with the failure facts stored at failure time (how the session's reply was classified: its result
+ * manifest, its text class, the media actually seen, the tool-route audit, a reply excerpt).
+ */
+export interface ApiJobErrorDetails {
+  account: string | null;
+  execution_path: "http" | "ui" | null;
+  attempt: number;
+  elapsed_ms: number | null;
+  kind: Job["kind"];
+  mode: Job["mode"];
+  stage: string | null;
+  manifest: "ok" | "missing" | "invalid" | null;
+  manifest_status: "ok" | "failed" | null;
+  manifest_code: string | null;
+  reply_class: string | null;
+  media_seen: { image: number; video: number; file: number } | null;
+  wanted_kind: string | null;
+  tool_route: ToolRoute;
+  executed_via: ToolRoute | null;
+  route_violation: boolean;
+  retry_after_at: string | null;
+  reply_excerpt: string | null;
+}
+
+export interface ApiJobError {
+  code: string;
+  message: string;
+  retryable: boolean;
+  retry_after: number | null;
+  details: ApiJobErrorDetails;
+}
+
 export interface ApiJob {
   id: string;
   kind: Job["kind"];
@@ -71,7 +107,7 @@ export interface ApiJob {
   state: JobState;
   label: string;
   account: string | null;
-  error: { code: string; message: string } | null;
+  error: ApiJobError | null;
   note: string | null;
   needs_human: boolean;
   created_at: string;
@@ -89,6 +125,8 @@ export interface ApiJob {
   path: "http" | "ui" | null;
   /** The path the caller demanded at creation (API `execution_path`): "http"/"ui" pin the job to that path only; "auto" = no demand, the account's mode decides. */
   execution_path: "auto" | "http" | "ui";
+  /** Round 6 — the tool route the task sheet demanded of the session agent (API `tool_route`): "builtin" (default) or "muse4ai". */
+  tool_route: ToolRoute;
   /** Build 2.0 — app handle of the Muse conversation (chat turns; Muse videos via their output). */
   conversation_id: string | null;
   /** Build 2.0 R83 — chat only: Muse's answer verbatim (≤ 1 MiB; the full text is an output .md when cut). */
@@ -110,10 +148,14 @@ export function toApiJob(
   link: (a: Asset) => { url: string; expiresAt: number } | null,
   conversationOf: ConversationOf = noConversation,
   locale?: Locale,
+  opts?: { now?: number; quotaBlockedUntil?: number | null },
 ): ApiJob {
   const failed = j.state === "failed";
   const review = j.state === "needs_review";
   const cancelledNote = j.state === "cancelled" ? j.errorMessage : null;
+  const d = j.errorDetails;
+  const retryAfterAt = d?.retryAfterAt ?? (j.errorClass === "QUOTA_LIMIT" ? (opts?.quotaBlockedUntil ?? null) : null);
+  const now = opts?.now ?? Date.now();
   return {
     id: j.id,
     kind: j.kind,
@@ -125,7 +167,36 @@ export function toApiJob(
     account: accountAlias,
     // A job waiting for review also exposes why it waits (its error class + the recorded reason), not only a
     // generic note: the caller must know what it is approving when it resolves the review (approve endpoint).
-    error: (failed || review) && j.errorClass ? { code: j.errorClass, message: say(locale, j.errorMessage || ERROR_LABEL[j.errorClass])! } : null,
+    // Round 6: the error is the full structured contract — code, retryable, retry_after and details.
+    error:
+      (failed || review) && j.errorClass
+        ? {
+            code: j.errorClass,
+            message: say(locale, j.errorMessage || ERROR_LABEL[j.errorClass])!,
+            retryable: isRetryableError(j.errorClass),
+            retry_after: retryAfterAt != null ? Math.max(0, Math.ceil((retryAfterAt - now) / 1000)) : null,
+            details: {
+              account: accountAlias,
+              execution_path: j.site === "muse" ? (j.execPath ?? null) : null,
+              attempt: j.attemptNo,
+              elapsed_ms: j.startedAt != null ? (j.completedAt ?? j.updatedAt) - j.startedAt : null,
+              kind: j.kind,
+              mode: j.mode,
+              stage: d?.stage ?? null,
+              manifest: d?.manifest ?? null,
+              manifest_status: d?.manifestStatus ?? null,
+              manifest_code: d?.manifestCode ?? null,
+              reply_class: d?.replyClass ?? null,
+              media_seen: d?.mediaSeen ?? null,
+              wanted_kind: d?.wantedKind ?? null,
+              tool_route: j.toolRoute,
+              executed_via: d?.executedVia ?? null,
+              route_violation: d?.routeViolation ?? false,
+              retry_after_at: iso(retryAfterAt),
+              reply_excerpt: d?.replyExcerpt ?? null,
+            },
+          }
+        : null,
     note: say(locale, cancelledNote ?? (review ? (j.errorMessage || "Đang chờ người dùng xem trong Muse4AI") : j.state === "retry_wait" ? j.errorMessage : null)),
     needs_human: j.state === "needs_review",
     created_at: iso(j.createdAt)!,
@@ -140,6 +211,7 @@ export function toApiJob(
     outputs: assets.map((a) => toApiOutput(a, link, conversationOf)),
     path: j.site === "muse" ? (j.execPath ?? null) : null,
     execution_path: j.execPref ?? "auto",
+    tool_route: j.toolRoute,
     conversation_id: j.conversationId ?? assets.map((a) => (a.site === "muse" && a.kind === "video" ? conversationOf(a) : null)).find((c) => !!c) ?? null,
     result: j.kind === "chat" && j.state === "completed" ? { text: j.resultText ?? "", text_truncated: !!j.resultTextTruncated } : null,
     warnings: j.outputsTruncated ? ["outputs_truncated"] : [],

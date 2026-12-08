@@ -67,9 +67,13 @@ import type {
   Settings,
   Site,
   Snapshot,
+  ToolRoute,
   VibesSite,
 } from "../shared/types";
 import { validateAlias, validatePrompt } from "../shared/validate";
+import { classifyNoMediaOutcome, routeViolationDetails } from "../shared/errorContract";
+import { parseJobResult } from "../shared/museResult";
+import { quotaResetAt, replyTextClass } from "./adapter/muse/selectors";
 import { AbortedError, AdapterError, type MediaRef, type MuseAdapter, type ObserveResult, type ProxyTestResult, type VibesAdapter, sleep, throwIfAborted } from "./adapter/types";
 import { InvalidMediaError, type MediaStore } from "./media";
 import type { ChainRow, JobRow, Repo, VibesPrivate } from "./repo";
@@ -1043,6 +1047,7 @@ export class Coordinator {
       aspectRatio: job.aspectRatio,
       characters: job.characters,
       povLock: job.povLock,
+      toolRoute: job.toolRoute,
       referencePaths: job.referenceIds.map((id) => this.repo.getRef(id)?.path).filter((p): p is string => !!p),
       referenceMedia: job.referenceIds.some((id) => this.repo.getRef(id)?.mime === "video/mp4") ? "video" as const : "image" as const,
     };
@@ -1052,7 +1057,7 @@ export class Coordinator {
       // The job leaves "queued" synchronously, before any await: while it is still queued the scheduler may lease
       // it to a second account (beta.29 live run: Thử A preparing, Thử B submitting the same job).
       // R86 §path: the job and each attempt record the path that sent it (live 01/11: UI runs showed path null).
-      if (!reconcile) job = this.setJob(job, "preparing", { accountId, execPath: "ui", startedAt: this.now(), attemptNo: job.attemptNo + 1, errorClass: null, errorMessage: null, stateUntil: null });
+      if (!reconcile) job = this.setJob(job, "preparing", { accountId, execPath: "ui", startedAt: this.now(), attemptNo: job.attemptNo + 1, errorClass: null, errorMessage: null, errorDetails: null, stateUntil: null });
       this.repo.clearMuseIdentity(accountId);
       if (adapter.identity) {
         const identity = await adapter.identity(abort.signal);
@@ -1089,11 +1094,63 @@ export class Coordinator {
       } else return;
       throwIfAborted(abort.signal);
       const wanted = result.media.filter((m) => m.kind === job!.kind);
+      const mediaSeen = { image: result.media.filter((m) => m.kind === "image").length, video: result.media.filter((m) => m.kind === "video").length, file: 0 };
       if (wanted.length === 0) {
-        const msg = result.media.length && job.kind === "video" ? "Muse trả về ảnh thay vì video" : "Muse không trả về tệp nào";
-        this.repo.endAttempt(attemptId, { endedAt: this.now(), outcome: "no_media", errorClass: "UNKNOWN", note: msg });
-        this.setJob(jobId, "failed", { errorClass: "UNKNOWN", errorMessage: msg });
+        if (job.kind === "chat") {
+          const msg = "Muse không trả về tệp nào";
+          this.repo.endAttempt(attemptId, { endedAt: this.now(), outcome: "no_media", errorClass: "UNKNOWN", note: msg });
+          this.setJob(jobId, "failed", { errorClass: "UNKNOWN", errorMessage: msg });
+          return;
+        }
+        // Round 6 — classify the finished reply (manifest → reply-text class → media facts), the same
+        // contract as the direct channel, instead of one UNKNOWN for every no-media ending.
+        const outcome = classifyNoMediaOutcome({
+          stage: "run",
+          manifest: parseJobResult(result.replyText ?? ""),
+          textClass: replyTextClass(result.replyText ?? ""),
+          textResetAt: quotaResetAt(result.replyText ?? "", this.now()),
+          mediaSeen,
+          wantedKind: job.kind,
+          toolRoute: job.toolRoute,
+          replyText: result.replyText ?? "",
+          now: this.now(),
+        });
+        if (outcome.code === "QUOTA_LIMIT") throw new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", { afterSend: true, resetAt: outcome.details.retryAfterAt, details: outcome.details });
+        const msg = outcome.code === "WRONG_MEDIA_TYPE" ? (job.kind === "video" ? "Muse trả về ảnh thay vì video" : "Muse trả về video thay vì ảnh") : outcome.code === "MEDIA_CLAIMED_MISSING" ? "Muse báo đã tạo tệp nhưng lượt không có tệp nào" : "Muse không trả về tệp nào";
+        this.repo.endAttempt(attemptId, { endedAt: this.now(), outcome: "no_media", errorClass: outcome.code, note: msg });
+        this.setJob(jobId, outcome.review ? "needs_review" : "failed", { errorClass: outcome.code, errorMessage: msg, errorDetails: outcome.details });
         return;
+      }
+      // Round 6 — the manifest against the media, before anything is downloaded: a FAILED manifest with
+      // the file nevertheless in the turn is a contradiction for a human to judge, and the manifest's
+      // executed_via is audited against the task sheet's tool_route (see httpRunner.collectMedia).
+      if (job.kind !== "chat") {
+        const parsed = parseJobResult(result.replyText ?? "");
+        if (parsed.state === "ok" && parsed.manifest.status === "failed" && parsed.manifest.error) {
+          const outcome = classifyNoMediaOutcome({
+            stage: "run",
+            manifest: parsed,
+            textClass: replyTextClass(result.replyText ?? ""),
+            textResetAt: quotaResetAt(result.replyText ?? "", this.now()),
+            mediaSeen,
+            wantedKind: job.kind,
+            toolRoute: job.toolRoute,
+            replyText: result.replyText ?? "",
+            now: this.now(),
+          });
+          if (outcome.code === "QUOTA_LIMIT") throw new AdapterError("QUOTA_LIMIT", "Muse báo hết hạn mức", { afterSend: true, resetAt: outcome.details.retryAfterAt, details: outcome.details });
+          const msg = `Muse báo không tạo được tệp nhưng lượt có tệp: ${parsed.manifest.error.message ?? parsed.manifest.error.code}`;
+          this.repo.endAttempt(attemptId, { endedAt: this.now(), outcome: "no_media", errorClass: outcome.code, note: msg });
+          this.setJob(jobId, "needs_review", { errorClass: outcome.code, errorMessage: msg, errorDetails: outcome.details });
+          return;
+        }
+        const violation = routeViolationDetails({ stage: "run", manifest: parsed, toolRoute: job.toolRoute, replyText: result.replyText ?? "" });
+        if (violation) {
+          const msg = `Muse chạy qua kênh “${violation.executedVia ?? "?"}” thay vì “${job.toolRoute}” như phiếu việc yêu cầu`;
+          this.repo.endAttempt(attemptId, { endedAt: this.now(), outcome: "no_media", errorClass: "ROUTE_VIOLATION", note: msg });
+          this.setJob(jobId, "needs_review", { errorClass: "ROUTE_VIOLATION", errorMessage: msg, errorDetails: violation });
+          return;
+        }
       }
       this.repo.endAttempt(attemptId, { endedAt: this.now(), outcome: "generated" });
       await this.downloadAll(jobId, accountId, adapter, wanted, abort.signal);
@@ -1210,7 +1267,7 @@ export class Coordinator {
             this.repo.markMuseUnresolved(accountId, source.museSource?.conversation ?? "", jobId);
             job = this.setJob(jobId, "submitting", { submitIntentAt: this.now(), remoteRef: ref ?? null });
           },
-        }, { characters: job.characters, povLock: job.povLock });
+        }, { characters: job.characters, povLock: job.povLock, toolRoute: job.toolRoute });
         job = this.setJob(jobId, "submitted", { acceptedAt: this.now() });
       }
       if (!checkpoint) throw new AdapterError("AMBIGUOUS_SUBMIT", "Mất dấu lời nhắn Muse", { afterSend: true });
@@ -1288,9 +1345,21 @@ export class Coordinator {
       throwIfAborted(abort.signal);
       const wanted = result.media.filter((m) => m.kind === "video");
       if (wanted.length === 0) {
+        // Round 6 — same classification contract as the Muse paths, from whatever the reply carried.
+        const outcome = classifyNoMediaOutcome({
+          stage: "run",
+          manifest: parseJobResult(result.replyText ?? ""),
+          textClass: replyTextClass(result.replyText ?? ""),
+          textResetAt: quotaResetAt(result.replyText ?? "", this.now()),
+          mediaSeen: { image: result.media.filter((m) => m.kind === "image").length, video: 0, file: 0 },
+          wantedKind: "video",
+          toolRoute: job.toolRoute,
+          replyText: result.replyText ?? "",
+          now: this.now(),
+        });
         const msg = "Vibes không trả về video nào";
-        this.repo.endAttempt(attemptId, { endedAt: this.now(), outcome: "no_media", errorClass: "UNKNOWN", note: msg });
-        this.setJob(jobId, "failed", { errorClass: "UNKNOWN", errorMessage: msg });
+        this.repo.endAttempt(attemptId, { endedAt: this.now(), outcome: "no_media", errorClass: outcome.code, note: msg });
+        this.setJob(jobId, outcome.review ? "needs_review" : "failed", { errorClass: outcome.code, errorMessage: msg, errorDetails: outcome.details });
         return;
       }
       this.repo.endAttempt(attemptId, { endedAt: this.now(), outcome: "generated" });
@@ -1471,6 +1540,7 @@ export class Coordinator {
       characters: chain.characters,
       povLock: chain.povLock,
       execPref: chain.execPref,
+      toolRoute: chain.toolRoute,
       now: this.now(),
     });
   }
@@ -1593,6 +1663,8 @@ export class Coordinator {
     characters?: JobCharacter[] | null;
     povLock?: boolean;
     execPref?: ExecMode | null;
+    /** Round 6 — the tool route every step's task sheet demands (API `tool_route` on extend); default "builtin". */
+    toolRoute?: ToolRoute | null;
     plan: ChainPlan;
     clientRequestId: string;
     api?: { keyId: string; fingerprint: string };
@@ -1606,6 +1678,7 @@ export class Coordinator {
     const characters = input.characters?.length ? input.characters : null;
     const povLock = !!input.povLock;
     const execPref = input.execPref ?? null;
+    const toolRoute: ToolRoute = input.toolRoute ?? "builtin";
     if ((characters || povLock || execPref) && asset.site !== "muse") throw new CommandError("Bảng nhân vật, khoá POV và đường chạy ép chỉ áp dụng cho chuỗi Muse", "capability");
     // Character pictures are named by words in the step message (an extend send carries no attachments), but a
     // named picture must still exist and be an image, exactly like a generate job's character table.
@@ -1657,6 +1730,7 @@ export class Coordinator {
         characters,
         povLock,
         execPref,
+        toolRoute,
         plan: input.plan,
         maxSteps,
         priority: input.api ? PRIORITY_BATCH : PRIORITY_STANDALONE,
@@ -1754,6 +1828,8 @@ export class Coordinator {
       return;
     }
     const definitive = e instanceof AdapterError && !!e.detail.definitive;
+    /** Round 6 — the structured failure facts the runner classified; stored with whichever outcome lands. */
+    const details = e instanceof AdapterError ? e.detail.details ?? null : null;
     // Build 2.0 R90 — Muse reported unusual activity: pause the account, stop all of its traffic, never switch paths.
     if (cls === "ANOMALY_REPORTED") {
       // Muse refused this very send: the job never started and waits for another account (R7); then pause the account.
@@ -1798,15 +1874,15 @@ export class Coordinator {
     }
     // ----- job outcome
     if (definitive) {
-      this.setJob(job, "failed", { errorClass: cls, errorMessage: message || ERROR_LABEL[cls] });
+      this.setJob(job, "failed", { errorClass: cls, errorMessage: message || ERROR_LABEL[cls], errorDetails: details });
       return;
     }
     if (cls === "CONTENT_REFUSED") {
-      this.setJob(job, "failed", { errorClass: cls, errorMessage: message || ERROR_LABEL.CONTENT_REFUSED }); // R6: no retry, no account switch
+      this.setJob(job, "failed", { errorClass: cls, errorMessage: message || ERROR_LABEL.CONTENT_REFUSED, errorDetails: details }); // R6: no retry, no account switch
       return;
     }
     if (sent) {
-      if (cls === "QUOTA_LIMIT") return void this.setJob(job, "failed", { errorClass: cls, errorMessage: ERROR_LABEL.QUOTA_LIMIT });
+      if (cls === "QUOTA_LIMIT") return void this.setJob(job, "failed", { errorClass: cls, errorMessage: ERROR_LABEL.QUOTA_LIMIT, errorDetails: details });
       if ((cls === "SESSION_EXPIRED" || cls === "CHECKPOINT" || cls === "PROXY_FAILED") && (job.remoteRef || job.remoteSessionId)) {
         // R7: wait for the account to come back, then reconcile (job stays in progress; tick() resumes it).
         const what = job.site === "vibes" && cls !== "PROXY_FAILED" ? "Vibes của tài khoản" : ACCOUNT_LABEL[cls === "PROXY_FAILED" ? "proxy_error" : cls === "CHECKPOINT" ? "checkpoint" : "needs_login"].toLowerCase();
@@ -1821,7 +1897,7 @@ export class Coordinator {
         return;
       }
       // Never resubmit blindly after send (R4/R12).
-      this.setJob(job, "needs_review", { errorClass: cls === "UNKNOWN" ? "AMBIGUOUS_SUBMIT" : cls, errorMessage: message || ERROR_LABEL[cls] });
+      this.setJob(job, "needs_review", { errorClass: cls === "UNKNOWN" ? "AMBIGUOUS_SUBMIT" : cls, errorMessage: message || ERROR_LABEL[cls], errorDetails: details });
       return;
     }
     // Before send: the job itself is fine → hand it back to the queue (R5, R7, AC-ACC-07, AC-JOB-09).
@@ -1829,15 +1905,15 @@ export class Coordinator {
       const clear = notStarted ? { remoteRef: null, submitIntentAt: null, acceptedAt: null, remoteSessionId: null, baselineUserMsgs: null } : {};
       this.repo.releaseConversationTurn(job.id);
       if (job.conversationId) this.repo.reserveConversationTurn(job.conversationId, job.id); // still this job's turn
-      this.setJob(job, "queued", { accountId: null, execPath: null, errorClass: cls, errorMessage: ERROR_LABEL[cls], ...clear });
+      this.setJob(job, "queued", { accountId: null, execPath: null, errorClass: cls, errorMessage: ERROR_LABEL[cls], errorDetails: details, ...clear });
       return;
     }
     const failures = (this.repo.getJob(job.id)?.preSubmitFailures ?? 0) + 1;
     const delay = preSubmitRetryDelay(failures, this.settings().preSubmitRetries);
     if (delay === null) {
-      this.setJob(job, "failed", { errorClass: cls, errorMessage: message || ERROR_LABEL[cls], preSubmitFailures: failures });
+      this.setJob(job, "failed", { errorClass: cls, errorMessage: message || ERROR_LABEL[cls], errorDetails: details, preSubmitFailures: failures });
     } else {
-      this.setJob(job, "retry_wait", { accountId: null, execPath: null, stateUntil: this.now() + delay, errorClass: cls, errorMessage: message || ERROR_LABEL[cls], preSubmitFailures: failures });
+      this.setJob(job, "retry_wait", { accountId: null, execPath: null, stateUntil: this.now() + delay, errorClass: cls, errorMessage: message || ERROR_LABEL[cls], errorDetails: details, preSubmitFailures: failures });
     }
   }
 
@@ -1910,6 +1986,8 @@ export class Coordinator {
     characters?: JobCharacter[] | null;
     /** Optional POV discipline flag (API `pov_lock`); rendered into the sent message. */
     povLock?: boolean;
+    /** Round 6 — the tool route the task sheet demands (API `tool_route`); default "builtin". */
+    toolRoute?: ToolRoute | null;
     accountPref: string;
     repeat: number;
     clientRequestId: string;
@@ -1989,6 +2067,7 @@ export class Coordinator {
           aspectRatio: input.aspectRatio ?? null,
           characters,
           povLock: input.povLock ?? false,
+          toolRoute: input.toolRoute ?? "builtin",
           accountPref: input.accountPref,
           state: "queued",
           priority: input.api ? PRIORITY_BATCH : PRIORITY_STANDALONE,

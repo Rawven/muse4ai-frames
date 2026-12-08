@@ -82,17 +82,29 @@ describe("frames mode — message template", () => {
     expect(m).not.toContain("seconds long");
   });
 
-  it("states the requested duration when one was set", () => {
-    expect(buildMessage("video", "frames", "x", undefined, 6)).toContain("exactly 6 seconds long");
-    expect(buildMessage("video", "text", "x", undefined, 6)).toContain("exactly 6 seconds long");
+  it("states the requested duration in the task sheet when one was set (round 6: parameters travel as JSON)", () => {
+    expect(buildMessage("video", "frames", "x", undefined, 6)).toContain('"duration_seconds":6');
+    expect(buildMessage("video", "text", "x", undefined, 6)).toContain('"duration_seconds":6');
+    expect(buildMessage("video", "frames", "x", undefined, 6)).not.toContain("seconds long");
   });
 
-  it("legacy templates are byte-identical when no duration is requested", () => {
-    expect(buildMessage("image", "text", "x")).toBe("Generate an image: x");
-    expect(buildMessage("image", "reference", "x")).toBe("Edit the attached image: x");
-    expect(buildMessage("video", "text", "x")).toBe("Generate a short video: x");
-    expect(buildMessage("video", "reference", "x")).toBe("Animate the attached image into a short video, using it as the first frame: x");
-    expect(buildMessage("video", "reference", "x", "video")).toBe("Edit the attached video according to this request and return the edited MP4 video, not a still image. Use the uploaded video as the source, not a newly imagined scene: x");
+  it("every template leads with its summary line and carries the JSON task sheet (round 6)", () => {
+    for (const [kind, mode, lead] of [
+      ["image", "text", "Generate an image: x"],
+      ["image", "reference", "Edit the attached image: x"],
+      ["video", "text", "Generate a short video: x"],
+      ["video", "reference", "Animate the attached image into a short video, using it as the first frame: x"],
+    ] as const) {
+      const m = buildMessage(kind, mode, "x");
+      expect(m.startsWith(lead)).toBe(true);
+      expect(m).toContain("```muse4ai-task");
+      expect(m).toContain('"schema":"muse4ai.task/1"');
+      expect(m).toContain('"tool_route":"builtin"');
+      expect(m).toContain("muse4ai.job_result/1");
+    }
+    const edit = buildMessage("video", "reference", "x", "video");
+    expect(edit.startsWith("Edit the attached video according to this request and return the edited MP4 video, not a still image. Use the uploaded video as the source, not a newly imagined scene: x")).toBe(true);
+    expect(edit).toContain('"role":"source_video"');
   });
 
   it("rides on the verified video.reference capability and path needs", () => {

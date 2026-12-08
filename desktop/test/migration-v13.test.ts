@@ -29,9 +29,9 @@ function seedV12(db: Db) {
 
 describe("store schema 12 → 13", () => {
   it("backs up first, adds only the three extend_chains columns, and keeps every row", () => {
-    expect(SCHEMA_VERSION).toBe(13);
+    expect(SCHEMA_VERSION).toBe(14);
     const { file, backups } = v12Store(seedV12);
-    const v13 = openDatabase(sqlite, file, backups);
+    const v13 = openDatabase(sqlite, file, backups, { targetVersion: 13 });
     expect(v13.migratedFrom).toBe(12);
     expect(path.basename(v13.backupPath!)).toMatch(/^before-v13-from-v12-\d+\.sqlite$/);
     expect(readSchemaVersion(v13.db)).toBe(13);
@@ -42,8 +42,12 @@ describe("store schema 12 → 13", () => {
     const repo = new Repo(v13.db);
     // A chain written by the old build reads back with no standing demands.
     expect(repo.getChain("c1")).toMatchObject({ mode: "directive", characters: null, povLock: false, execPref: null });
-    // A chain with the demands round-trips through the store.
-    const made = repo.insertChain({
+    v13.db.close();
+    // A chain with the demands round-trips through the store (on the current schema — the current Repo
+    // writes every column it knows, including ones later migrations added).
+    const cur = openDatabase(sqlite, file, backups);
+    const repoNow = new Repo(cur.db);
+    const made = repoNow.insertChain({
       accountId: "acc1",
       rootAssetId: "a1",
       mode: "directive",
@@ -59,13 +63,13 @@ describe("store schema 12 → 13", () => {
       apiFingerprint: null,
       now: 5,
     });
-    expect(repo.getChain(made.id)).toMatchObject({ characters: [{ name: "阿哲", referenceId: "r9", appearance: null }], povLock: true, execPref: "http" });
-    v13.db.close();
+    expect(repoNow.getChain(made.id)).toMatchObject({ characters: [{ name: "阿哲", referenceId: "r9", appearance: null }], povLock: true, execPref: "http" });
+    cur.db.close();
   });
 
   it("a build that only knows v12 refuses the v13 store", () => {
     const { file, backups } = v12Store(seedV12);
-    openDatabase(sqlite, file, backups).db.close();
+    openDatabase(sqlite, file, backups, { targetVersion: 13 }).db.close();
     let err: unknown;
     try {
       openDatabase(sqlite, file, backups, { targetVersion: 12 });

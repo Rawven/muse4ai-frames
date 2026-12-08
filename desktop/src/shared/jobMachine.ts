@@ -132,6 +132,10 @@ export const ERROR_LABEL: Record<ErrorClass, string> = {
   HTTP_FETCH_FAILED: "Không tải được tệp qua kênh trực tiếp",
   ANOMALY_REPORTED: "Muse báo hoạt động bất thường",
   DISCARDED_ON_STARTUP: "Ứng dụng khởi động lại — lượt chưa hoàn thành bị loại bỏ",
+  UNSTRUCTURED_REPLY: "Muse trả lời không theo cấu trúc kết quả",
+  WRONG_MEDIA_TYPE: "Muse trả sai loại tệp",
+  MEDIA_CLAIMED_MISSING: "Muse báo đã tạo tệp nhưng không thấy tệp",
+  ROUTE_VIOLATION: "Muse chạy sai kênh công cụ đã yêu cầu",
   UNKNOWN: "Lỗi không xác định",
 };
 
@@ -155,6 +159,10 @@ export const ERROR_HINT: Partial<Record<ErrorClass, string>> = {
   EMPTY_RESPONSE: "Thử lại",
   ANOMALY_REPORTED: "Kiểm tài khoản trên Muse rồi cho chạy lại",
   DISCARDED_ON_STARTUP: "Gửi lại nếu cần",
+  UNSTRUCTURED_REPLY: "Thử lại",
+  WRONG_MEDIA_TYPE: "Thử lại",
+  MEDIA_CLAIMED_MISSING: "Thử lại",
+  ROUTE_VIOLATION: "Thử lại",
 };
 
 /**

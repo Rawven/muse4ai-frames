@@ -279,6 +279,7 @@ export class ApiService {
         aspectRatio: n.aspect_ratio ?? null,
         characters,
         povLock: n.pov_lock ?? false,
+        toolRoute: n.tool_route ?? "builtin",
         accountPref,
         repeat: n.repeat,
         clientRequestId: crid,
@@ -500,6 +501,7 @@ export class ApiService {
       ...(plan.characters !== undefined ? { characters: plan.characters } : {}),
       ...(plan.pov_lock !== undefined ? { pov_lock: plan.pov_lock } : {}),
       ...(plan.execution_path !== undefined ? { execution_path: plan.execution_path } : {}),
+      ...(plan.tool_route !== undefined ? { tool_route: plan.tool_route } : {}),
     };
     const fp = fingerprint(n);
     const crid = `api:${ctx.id}:${idemKey ?? randomUUID()}`;
@@ -596,7 +598,7 @@ export class ApiService {
     return { replayed: true, chain: this.chainView(existing.id, base, ctx.id), jobs: this.d.repo.jobsForChain(existing.id).slice(0, 1).map((j) => this.view(j, base, ctx.id)) };
   }
 
-  private startChain(ctx: KeyCtx, assetId: string, n: Pick<NormalisedExtend, "mode" | "directive" | "plan" | "characters" | "pov_lock" | "execution_path">, fp: string, crid: string, idemKey: string | null, base: string): { replayed: boolean; chain: ApiChain; jobs: ApiJob[] } {
+  private startChain(ctx: KeyCtx, assetId: string, n: Pick<NormalisedExtend, "mode" | "directive" | "plan" | "characters" | "pov_lock" | "execution_path" | "tool_route">, fp: string, crid: string, idemKey: string | null, base: string): { replayed: boolean; chain: ApiChain; jobs: ApiJob[] } {
     if (this.d.store.countUnfinished(ctx.id) + 1 > API_UNFINISHED_PER_KEY) {
       throw new ApiError(429, "queue_full", `Khoá này đã có ${API_UNFINISHED_PER_KEY} lượt chưa xong — chờ bớt rồi gửi tiếp`, { retryAfterS: 60 });
     }
@@ -612,7 +614,7 @@ export class ApiService {
     }
     let r: ReturnType<Coordinator["startExtend"]>;
     try {
-      r = this.d.coord.startExtend({ assetId, mode: n.mode, directive: n.directive, characters, povLock: n.pov_lock ?? false, execPref: n.execution_path === "http" || n.execution_path === "ui" ? n.execution_path : null, plan: n.plan, clientRequestId: crid, api: { keyId: ctx.id, fingerprint: fp } });
+      r = this.d.coord.startExtend({ assetId, mode: n.mode, directive: n.directive, characters, povLock: n.pov_lock ?? false, execPref: n.execution_path === "http" || n.execution_path === "ui" ? n.execution_path : null, toolRoute: n.tool_route ?? "builtin", plan: n.plan, clientRequestId: crid, api: { keyId: ctx.id, fingerprint: fp } });
     } catch (e) {
       if (e instanceof CommandError) {
         if (e.code === "not_found") throw new ApiError(404, "not_found", e.message);
@@ -822,8 +824,12 @@ export class ApiService {
   }
 
   view(j: JobRow, base: string, keyId: string): ApiJob {
-    const alias = j.accountId ? (this.d.repo.getAccount(j.accountId)?.alias ?? null) : null;
-    return toApiJob(j, this.d.repo.assetsForJob(j.id), alias, (a) => this.link(base, a, keyId), (a) => this.conversationOf(a), apiLocale());
+    const acc = j.accountId ? this.d.repo.getAccount(j.accountId) : null;
+    const alias = acc?.alias ?? null;
+    // Round 6 — the account's live quota block (when it is the block) feeds error.retry_after like the
+    // failure's own stored reset does; `now` is the service clock so retry_after is computed consistently.
+    const quotaBlockedUntil = acc?.state === "limit_reached" ? acc.stateUntil : null;
+    return toApiJob(j, this.d.repo.assetsForJob(j.id), alias, (a) => this.link(base, a, keyId), (a) => this.conversationOf(a), apiLocale(), { now: this.d.now(), quotaBlockedUntil });
   }
 
   async thumbnail(assetId: string): Promise<Buffer | null> {
