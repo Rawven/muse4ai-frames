@@ -30,9 +30,9 @@ function seedV11(db: Db) {
 
 describe("store schema 11 → 12", () => {
   it("backs up first, adds only jobs.characters + jobs.pov_lock, and keeps every row", () => {
-    expect(SCHEMA_VERSION).toBe(12);
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(12);
     const { file, backups } = v11Store(seedV11);
-    const v12 = openDatabase(sqlite, file, backups);
+    const v12 = openDatabase(sqlite, file, backups, { targetVersion: 12 });
     expect(v12.migratedFrom).toBe(11);
     expect(path.basename(v12.backupPath!)).toMatch(/^before-v12-from-v11-\d+\.sqlite$/);
     expect(readSchemaVersion(v12.db)).toBe(12);
@@ -64,7 +64,7 @@ describe("store schema 11 → 12", () => {
 
   it("a build that only knows v11 refuses the v12 store", () => {
     const { file, backups } = v11Store(seedV11);
-    openDatabase(sqlite, file, backups).db.close();
+    openDatabase(sqlite, file, backups, { targetVersion: 12 }).db.close();
     let err: unknown;
     try {
       openDatabase(sqlite, file, backups, { targetVersion: 11 });
