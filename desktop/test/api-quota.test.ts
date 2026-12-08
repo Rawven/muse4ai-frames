@@ -15,7 +15,7 @@ afterEach(async () => {
 
 const nov2 = () => new Date(2026, 10, 2).getTime();
 // R76 fields + Build 2.0 R109 `execution` (how the account sends now).
-const ITEM_KEYS = ["alias", "execution", "group", "quota", "waiting_until"];
+const ITEM_KEYS = ["alias", "execution", "group", "quota", "quota_exhausted", "quota_source", "waiting_until"];
 const QUOTA_KEYS = [
   "additional_expiry_label",
   "additional_remaining_label",
@@ -69,6 +69,8 @@ describe("AC-QTA-12: quota in status (REST + MCP)", () => {
         alias: "Mây",
         group: "ready",
         waiting_until: null,
+        quota_exhausted: false,
+        quota_source: null,
         quota: {
           plan: "Free plan",
           weekly_used_percent: 51,
@@ -83,7 +85,9 @@ describe("AC-QTA-12: quota in status (REST + MCP)", () => {
         },
       });
       expect(items[1].quota).toMatchObject({ tier: "unknown", weekly_used_percent: null, plan: null, observed_at: null, additional_remaining_label: null });
-      expect(items[2]).toMatchObject({ group: "waiting", waiting_until: new Date(nov2()).toISOString(), quota: { tier: "exhausted", weekly_used_percent: 100, additional_remaining_label: null } });
+      expect(items[2]).toMatchObject({ group: "waiting", waiting_until: new Date(nov2()).toISOString(), quota_exhausted: true, quota_source: "usage", quota: { tier: "exhausted", weekly_used_percent: 100, additional_remaining_label: null } });
+      expect(items[0]).toMatchObject({ quota_exhausted: false, quota_source: null });
+      expect(items[1]).toMatchObject({ quota_exhausted: false, quota_source: null });
       expect(st.body.toString()).not.toContain("CANARY-QUOTA-ERR");
       expect(st.body.toString()).not.toMatch(/proxy|10\.0\.0\.|user0|pass0|limitFrom|failures/i);
     }
@@ -91,6 +95,7 @@ describe("AC-QTA-12: quota in status (REST + MCP)", () => {
     const text = mcp.json.result.content[0].text as string;
     expect(text).toContain("Mây: ready, weekly 51% used (resets Nov 2), additional 5B tokens left");
     expect(text).toContain("Sương: ready, quota not read yet");
+    expect(text).toContain("Gió: waiting, QUOTA EXHAUSTED (reported by the Usage snapshot)");
     expect(text).toContain("not exact token counts");
     expect(mcp.json.result.structuredContent.accounts.items).toHaveLength(3);
     const after = [A, B, C].map((id) => h.fakeCfg(id).quotaReads ?? 0);
