@@ -150,7 +150,7 @@ describe("MCP 2025-03-26 batches", () => {
     const r = await mcpPost(rig, batch);
     expect(r.status).toBe(200);
     expect(r.json.map((x: { id: number }) => x.id)).toEqual([1, 2]);
-    expect(r.json[1].result.tools).toHaveLength(10); // Build 2.0 R110: + muse_chat; Build 4.1: + muse_delete_output; + muse_approve_job
+    expect(r.json[1].result.tools).toHaveLength(11); // Build 2.0 R110: + muse_chat; Build 4.1: + muse_delete_output; + muse_approve_job; round 7: + muse_quota
     const newer = await mcpPost(rig, batch, { headers: { "mcp-protocol-version": "2025-06-18" } });
     expect(newer.status).toBe(400);
     const init = await mcpPost(rig, [{ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "x", version: "1" } } }]);

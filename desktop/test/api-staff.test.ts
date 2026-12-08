@@ -158,7 +158,7 @@ describe("AC-API-01 every operation has a REST route and an MCP tool, and both a
     ])
       expect(names, want).toContain(want);
     expect(STAFF_TOOLS).toHaveLength(24);
-    expect(names).toHaveLength(10 + STAFF_TOOLS.length);
+    expect(names).toHaveLength(11 + STAFF_TOOLS.length);
   });
 
   it("an app that runs without employees answers 404 on their routes and lists none of their tools", async () => {
@@ -455,7 +455,7 @@ describe("AC-API-02 what a key may do", () => {
     expect(await listed(staffKey)).toEqual(want("staff"));
     expect(want("read")).toEqual(["employee_list", "employee_get", "task_get", "task_wait", "task_list"]);
     expect(want("generate")).toEqual(["employee_list", "employee_get", "task_create", "task_reply", "task_cancel", "task_rerun", "task_get", "task_wait", "task_list"]);
-    expect(toolsFor("2025-11-25", "staff")).toHaveLength(10 + STAFF_TOOLS.length);
+    expect(toolsFor("2025-11-25", "staff")).toHaveLength(11 + STAFF_TOOLS.length);
 
     await bienKich();
     const r = await call(await mcp(rig.read), "task_create", { employee: "bien-kich", prompt: "x" });

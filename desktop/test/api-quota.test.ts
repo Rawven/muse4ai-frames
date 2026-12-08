@@ -15,7 +15,7 @@ afterEach(async () => {
 
 const nov2 = () => new Date(2026, 10, 2).getTime();
 // R76 fields + Build 2.0 R109 `execution` (how the account sends now).
-const ITEM_KEYS = ["alias", "execution", "group", "quota", "quota_exhausted", "quota_source", "waiting_until"];
+const ITEM_KEYS = ["alias", "execution", "group", "quota", "quota_exhausted", "quota_source", "video_quota", "waiting_until"];
 const QUOTA_KEYS = [
   "additional_expiry_label",
   "additional_remaining_label",
@@ -71,6 +71,7 @@ describe("AC-QTA-12: quota in status (REST + MCP)", () => {
         waiting_until: null,
         quota_exhausted: false,
         quota_source: null,
+        video_quota: { used: 0, budget: 100, remaining: 100, next_free_at: null, exhausted_until: null, window_hours: 24, source: "ledger_estimate" },
         quota: {
           plan: "Free plan",
           weekly_used_percent: 51,

@@ -148,8 +148,8 @@ describe("job status for agents (§4.8)", () => {
 });
 
 describe("MCP protocol helpers", () => {
-  it("read-only keys see 4 read tools (Build 2.0: 8 with write, muse_chat is write-only; Build 4.1: 9 with muse_delete_output; 10 with muse_approve_job); structured fields only from 2025-06-18", () => {
-    expect(toolsFor("2025-11-25", "generate", false).map((t) => t.name)).toEqual(["muse_status", "muse_generate", "muse_chat", "muse_get_job", "muse_list_jobs", "muse_cancel_job", "muse_approve_job", "muse_extend_video", "muse_get_extend", "muse_delete_output"]);
+  it("read-only keys see 4 read tools (Build 2.0: 8 with write, muse_chat is write-only; Build 4.1: 9 with muse_delete_output; 10 with muse_approve_job; 11 with muse_quota); structured fields only from 2025-06-18", () => {
+    expect(toolsFor("2025-11-25", "generate", false).map((t) => t.name)).toEqual(["muse_status", "muse_generate", "muse_chat", "muse_get_job", "muse_list_jobs", "muse_cancel_job", "muse_approve_job", "muse_extend_video", "muse_get_extend", "muse_delete_output", "muse_quota"]);
     expect(toolsFor("2025-11-25", "read", false).map((t) => t.name)).toEqual(["muse_status", "muse_get_job", "muse_list_jobs", "muse_get_extend"]);
     expect(toolsFor("2025-03-26", "generate")[0]).not.toHaveProperty("outputSchema");
     expect(toolsFor("2025-06-18", "generate")[0]).toHaveProperty("title");

@@ -29,7 +29,7 @@ function seedV12(db: Db) {
 
 describe("store schema 12 → 13", () => {
   it("backs up first, adds only the three extend_chains columns, and keeps every row", () => {
-    expect(SCHEMA_VERSION).toBe(14);
+    expect(SCHEMA_VERSION).toBe(15);
     const { file, backups } = v12Store(seedV12);
     const v13 = openDatabase(sqlite, file, backups, { targetVersion: 13 });
     expect(v13.migratedFrom).toBe(12);

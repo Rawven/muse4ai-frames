@@ -29,12 +29,12 @@ function seedV13(db: Db) {
 
 describe("store schema 13 → 14", () => {
   it("backs up first, adds the three columns, and keeps every row (old rows read the defaults)", () => {
-    expect(SCHEMA_VERSION).toBe(14);
+    expect(SCHEMA_VERSION).toBe(15);
     const { file, backups } = v13Store(seedV13);
     const v14 = openDatabase(sqlite, file, backups);
     expect(v14.migratedFrom).toBe(13);
-    expect(path.basename(v14.backupPath!)).toMatch(/^before-v14-from-v13-\d+\.sqlite$/);
-    expect(readSchemaVersion(v14.db)).toBe(14);
+    expect(path.basename(v14.backupPath!)).toMatch(/^before-v15-from-v13-\d+\.sqlite$/);
+    expect(readSchemaVersion(v14.db)).toBe(15);
     const jobCols = (v14.db.prepare("PRAGMA table_info(jobs)").all() as { name: string }[]).map((c) => c.name);
     expect(jobCols).toContain("error_details");
     expect(jobCols).toContain("tool_route");
@@ -62,9 +62,9 @@ describe("store schema 13 → 14", () => {
       err = e;
     }
     expect(err).toBeInstanceOf(MigrationError);
-    expect((err as Error).message).toBe("Dữ liệu thuộc phiên bản mới hơn (v14) so với app (v13)");
+    expect((err as Error).message).toBe("Dữ liệu thuộc phiên bản mới hơn (v15) so với app (v13)");
     const raw = new sqlite.DatabaseSync(file, { readOnly: true });
-    expect(readSchemaVersion(raw)).toBe(14);
+    expect(readSchemaVersion(raw)).toBe(15);
     raw.close();
   });
 });
