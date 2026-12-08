@@ -233,6 +233,8 @@ export default {
   "Khung đầu/cuối phải là ảnh, không phải video": "The first/last frames must be images, not videos",
   "Ảnh nhân vật phải là ảnh, không phải video": "A character's picture must be an image, not a video",
   "Một ảnh không đóng hai vai trong cùng một lượt": "One image cannot play two roles in the same job",
+  "Bảng nhân vật, khoá POV và đường chạy ép chỉ áp dụng cho chuỗi Muse": "The character table, POV lock and forced execution path only apply to Muse chains",
+  "Bước kéo dài bị khoá theo đường đã tạo video nguồn ({via}) — không thể ép chạy đường {execPref}": "An extend step is locked to the path that made its source video ({via}) — it cannot be forced onto the {execPref} path",
   "Bản Muse4AI này không có kênh trực tiếp (HTTP) — bỏ `execution_path` \"http\" hoặc để \"auto\"": "This Muse4AI build has no direct channel (HTTP) — remove `execution_path` \"http\" or use \"auto\"",
   "Kênh trực tiếp (HTTP) đang tắt trong Cài đặt — bật lại hoặc bỏ `execution_path` \"http\"": "The direct channel (HTTP) is off in Settings — turn it back on or remove `execution_path` \"http\"",
   "Kênh trực tiếp (HTTP) không chạy được lượt này (kiểu tạo hoặc tệp đính kèm chưa hỗ trợ) — bỏ `execution_path` hoặc để \"auto\"": "The direct channel (HTTP) cannot run this job (generation kind or attachments not supported) — remove `execution_path` or use \"auto\"",
