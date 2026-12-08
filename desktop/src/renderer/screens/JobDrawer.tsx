@@ -107,7 +107,7 @@ export function JobDrawer() {
       case "retry":
         return void act("job.retry", { jobId: job.id }, t("Đã đưa lại vào hàng chờ"));
       case "editResend":
-        setDraft(job.kind === "chat" ? { prompt: job.prompt, kind: "chat" } : { prompt: job.prompt, kind: job.kind, mode: job.mode === "reference" ? "text" : job.mode });
+        setDraft(job.kind === "chat" ? { prompt: job.prompt, kind: "chat" } : { prompt: job.prompt, kind: job.kind, mode: job.mode === "reference" || job.mode === "frames" ? "text" : job.mode });
         close();
         navigate("/studio");
         focusComposer();

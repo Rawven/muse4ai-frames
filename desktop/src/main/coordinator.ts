@@ -987,6 +987,7 @@ export class Coordinator {
       kind: job.kind,
       mode: job.mode,
       prompt: job.prompt,
+      durationSeconds: job.durationSeconds,
       referencePaths: job.referenceIds.map((id) => this.repo.getRef(id)?.path).filter((p): p is string => !!p),
       referenceMedia: job.referenceIds.some((id) => this.repo.getRef(id)?.mime === "video/mp4") ? "video" as const : "image" as const,
     };
@@ -1815,6 +1816,8 @@ export class Coordinator {
     mode: JobMode;
     prompt: string;
     referenceIds: string[];
+    /** Optional caller-set video length (API `duration_seconds`); rendered into the sent message. */
+    durationSeconds?: number | null;
     accountPref: string;
     repeat: number;
     clientRequestId: string;
@@ -1831,6 +1834,17 @@ export class Coordinator {
     const refIds = [...new Set(input.referenceIds)];
     if (input.mode === "reference" && (refIds.length < 1 || refIds.length > REF_MAX_PER_JOB)) throw new CommandError(`Chế độ “Từ ảnh” cần 1–${REF_MAX_PER_JOB} ảnh tham chiếu`);
     if (input.mode === "text" && refIds.length) throw new CommandError("Chế độ “Từ chữ” không dùng ảnh tham chiếu");
+    // Frames mode: exactly two image references in role order — [0] is the first frame, [1] is the last frame.
+    // (The API layer builds this from first_frame_id/last_frame_id; the dedupe above must not collapse the pair,
+    // so equal ids are refused here instead of silently becoming a one-image job.)
+    if (input.mode === "frames") {
+      if (input.kind !== "video") throw new CommandError("Chế độ khung đầu/cuối chỉ dùng cho video");
+      if (input.referenceIds.length !== 2 || refIds.length !== 2) throw new CommandError("Chế độ khung đầu/cuối cần đúng 2 ảnh khác nhau: khung đầu và khung cuối");
+      for (const r of refIds) {
+        const ref = this.repo.getRef(r);
+        if (ref && !ref.mime.startsWith("image/")) throw new CommandError("Khung đầu/cuối phải là ảnh, không phải video");
+      }
+    }
     for (const r of refIds) if (!this.repo.getRef(r)) throw new CommandError("Ảnh tham chiếu không còn");
     if (input.accountPref !== "auto" && !this.repo.getAccount(input.accountPref)) throw new CommandError("Tài khoản không còn");
     const site: Site = input.site ?? "muse";
@@ -1851,6 +1865,7 @@ export class Coordinator {
           mode: input.mode,
           prompt: p.value,
           referenceIds: refIds,
+          durationSeconds: input.durationSeconds ?? null,
           accountPref: input.accountPref,
           state: "queued",
           priority: input.api ? PRIORITY_BATCH : PRIORITY_STANDALONE,

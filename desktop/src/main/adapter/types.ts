@@ -11,6 +11,8 @@ export interface SubmitSpec {
   prompt: string;
   referencePaths: string[];
   referenceMedia?: "image" | "video";
+  /** Caller-set video length in seconds; the message template renders it (no structured duration input exists). */
+  durationSeconds?: number | null;
 }
 
 export interface MediaRef {

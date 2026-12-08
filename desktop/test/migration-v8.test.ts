@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { MigrationError, openDatabase, readSchemaVersion, SCHEMA_VERSION } from "../src/main/db";
+import { MigrationError, openDatabase, readSchemaVersion } from "../src/main/db";
 import { EmployeeStore } from "../src/main/employee/store";
 import { isInside, makePaths } from "../src/main/paths";
 import { Repo } from "../src/main/repo";
@@ -52,14 +52,14 @@ function seedV7(db: Db) {
 
 describe("store schema 7 → 8", () => {
   it("AC-MIG-01: backs up first, keeps every existing row and column, and only adds tables and one column", () => {
-    expect(SCHEMA_VERSION).toBe(8);
     const { file, backups } = v7Store(seedV7);
     const raw = new sqlite.DatabaseSync(file);
     const before = dump(raw);
     raw.close();
     expect(before.jobs.rows).toHaveLength(50);
 
-    const v8 = openDatabase(sqlite, file, backups);
+    // Pinned to v8: this file specifies the 7 → 8 step even after later migrations land.
+    const v8 = openDatabase(sqlite, file, backups, { targetVersion: 8 });
     expect(v8.migratedFrom).toBe(7);
     expect(path.basename(v8.backupPath!)).toMatch(/^before-v8-from-v7-\d+\.sqlite$/);
     expect((v8.db.prepare("PRAGMA quick_check").get() as { quick_check: string }).quick_check).toBe("ok");
@@ -105,7 +105,7 @@ describe("store schema 7 → 8", () => {
     expect(store.insertEmployee({ name: "Biên kịch", handle: "bien-kich" }, 1).rev).toBe(before8 + 1);
     v8.db.close();
 
-    const again = openDatabase(sqlite, file, backups);
+    const again = openDatabase(sqlite, file, backups, { targetVersion: 8 });
     expect(again.migratedFrom).toBeNull();
     expect(again.backupPath).toBeNull();
     expect(new Repo(again.db).currentRev()).toBe(before8 + 1); // employees count towards the store-wide revision
@@ -114,7 +114,7 @@ describe("store schema 7 → 8", () => {
 
   it("AC-MIG-02: a build that only knows v7 refuses the v8 store, and going back to it is not offered", () => {
     const { file, backups } = v7Store(seedV7);
-    openDatabase(sqlite, file, backups).db.close();
+    openDatabase(sqlite, file, backups, { targetVersion: 8 }).db.close();
     let err: unknown;
     try {
       openDatabase(sqlite, file, backups, { targetVersion: 7 });
@@ -144,7 +144,7 @@ describe("store schema 7 → 8", () => {
 
   it("AC-EMP-03: one account belongs to one employee — refused by the store itself, not only by the screens", () => {
     const { file, backups } = v7Store(seedV7);
-    const { db } = openDatabase(sqlite, file, backups);
+    const { db } = openDatabase(sqlite, file, backups, { targetVersion: 8 });
     const repo = new Repo(db);
     const store = new EmployeeStore(repo);
     const a = store.insertEmployee({ name: "Biên kịch", handle: "bien-kich", accountId: "a1" }, 1);

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { REF_MAX_PER_JOB, REPEAT_MAX, REPEAT_MIN } from "../constants";
+import { DURATION_MAX_S, DURATION_MIN_S, REF_MAX_PER_JOB, REPEAT_MAX, REPEAT_MIN } from "../constants";
 import type { ChainPlan, ExtendMode } from "../types";
 import { EXTEND_DIRECTIVE_MAX, EXTEND_TARGET_MAX_S, EXTEND_TARGET_MIN_S, EXTEND_TARGET_STEP_S, normaliseDirective } from "../vibes";
 import { API_IDEMPOTENCY_MAX, API_LIST_MAX, API_WAIT_MAX_S } from "./constants";
@@ -12,10 +12,15 @@ export const createJobSchema = z
   .object({
     kind: z.enum(["image", "video"]),
     prompt: z.string(),
-    mode: z.enum(["text", "reference"]).optional(),
+    mode: z.enum(["text", "reference", "frames"]).optional(),
     reference_id: z.string().min(1).max(100).optional(),
     reference_asset_id: z.string().min(1).max(100).optional(),
     reference_ids: z.array(z.string().min(1).max(100)).min(1).max(REF_MAX_PER_JOB).optional(),
+    /** First/last-frame transition (video only): the two frames as separate role fields, never as a reference group. */
+    first_frame_id: z.string().min(1).max(100).optional(),
+    last_frame_id: z.string().min(1).max(100).optional(),
+    /** Optional video length in seconds; rendered into the message Muse receives (no structured duration input exists). */
+    duration_seconds: z.number().int().min(DURATION_MIN_S).max(DURATION_MAX_S).optional(),
     repeat: z.number().int().optional(),
     account: z.string().min(1).max(100).optional(),
     site: z.enum(["muse", "vibes"]).optional(),
@@ -48,12 +53,17 @@ export function normaliseChat(b: ChatCreateBody): NormalisedChat {
 
 export interface NormalisedCreate {
   kind: "image" | "video";
-  mode: "text" | "reference";
+  mode: "text" | "reference" | "frames";
   prompt: string;
   reference_id: string | null;
   reference_asset_id: string | null;
   /** Present only when the caller sent the array, so single-reference fingerprints stay as before (R27). */
   reference_ids?: string[];
+  /** Frames mode only, present only when the caller sent them (R27): the two frame references in role order. */
+  first_frame_id?: string;
+  last_frame_id?: string;
+  /** Present only when the caller sent it, so fingerprints of requests without it stay as before (R27). */
+  duration_seconds?: number;
   repeat: number;
   account: string;
   /** Present only for Vibes, so the fingerprint of a Muse request is the same as before rev 6 (R27). */
@@ -62,6 +72,35 @@ export interface NormalisedCreate {
 
 /** Fills defaults so equal requests have equal fingerprints (R27). Range checks for repeat live here (R11). */
 export function normaliseCreate(b: CreateJobBody): NormalisedCreate {
+  // First/last-frame transition: the two frames arrive as separate role fields and are normalised into mode
+  // "frames" with reference_ids in role order [first, last]. They never mix with the reference fields — a frame
+  // sent as a plain reference is exactly the failure this mode exists to prevent.
+  const hasFirst = b.first_frame_id !== undefined;
+  const hasLast = b.last_frame_id !== undefined;
+  if (hasFirst !== hasLast) throw invalid("Chế độ khung đầu/cuối (frames) cần cả `first_frame_id` và `last_frame_id`", hasFirst ? "last_frame_id" : "first_frame_id");
+  if (hasFirst) {
+    if (b.kind !== "video") throw invalid("`first_frame_id`/`last_frame_id` chỉ dùng cho video", "first_frame_id");
+    if (b.mode !== undefined && b.mode !== "frames") throw invalid("`first_frame_id`/`last_frame_id` chỉ đi với mode \"frames\"", "mode");
+    if (b.reference_id || b.reference_asset_id || b.reference_ids) throw invalid("Không gửi `reference_id`/`reference_ids`/`reference_asset_id` kèm `first_frame_id`/`last_frame_id`", "first_frame_id");
+    if (b.site === "vibes") throw invalid("Chế độ khung đầu/cuối (frames) chỉ có trên Muse", "first_frame_id");
+    const repeat = b.repeat ?? 1;
+    if (repeat < REPEAT_MIN || repeat > REPEAT_MAX) throw invalid(`Số lần lặp phải từ ${REPEAT_MIN} đến ${REPEAT_MAX}`, "repeat");
+    return {
+      kind: b.kind,
+      mode: "frames",
+      prompt: b.prompt,
+      reference_id: null,
+      reference_asset_id: null,
+      reference_ids: [b.first_frame_id!, b.last_frame_id!],
+      first_frame_id: b.first_frame_id,
+      last_frame_id: b.last_frame_id,
+      ...(b.duration_seconds !== undefined ? { duration_seconds: b.duration_seconds } : {}),
+      repeat,
+      account: (b.account ?? "auto").trim() || "auto",
+    };
+  }
+  if (b.mode === "frames") throw invalid("Mode \"frames\" cần `first_frame_id` và `last_frame_id`", "mode");
+  if (b.duration_seconds !== undefined && b.kind !== "video") throw invalid("`duration_seconds` chỉ dùng cho video", "duration_seconds");
   const ids = b.reference_ids ?? (b.reference_id ? [b.reference_id] : []);
   const hasRef = !!(ids.length || b.reference_asset_id);
   if (b.reference_id && b.reference_asset_id) throw invalid("Chỉ gửi một trong `reference_id` hoặc `reference_asset_id`", "reference_id");
@@ -80,6 +119,7 @@ export function normaliseCreate(b: CreateJobBody): NormalisedCreate {
     reference_asset_id: b.reference_asset_id ?? null,
     // Only when the caller sent the array, so a single-reference request keeps the fingerprint it had before (R27).
     ...(b.reference_ids ? { reference_ids: ids } : {}),
+    ...(b.duration_seconds !== undefined ? { duration_seconds: b.duration_seconds } : {}),
     repeat,
     account: (b.account ?? "auto").trim() || "auto",
     ...(b.site === "vibes" ? { site: "vibes" as const } : {}),
@@ -194,6 +234,9 @@ export const mcpGenerateSchema = z
     reference_id: z.string().min(1).max(100).optional(),
     reference_asset_id: z.string().min(1).max(100).optional(),
     reference_ids: z.array(z.string().min(1).max(100)).min(1).max(REF_MAX_PER_JOB).optional(),
+    first_frame_id: z.string().min(1).max(100).optional(),
+    last_frame_id: z.string().min(1).max(100).optional(),
+    duration_seconds: z.number().int().min(DURATION_MIN_S).max(DURATION_MAX_S).optional(),
     repeat: z.number().int().optional(),
     account: z.string().min(1).max(100).optional(),
     site: z.enum(["muse", "vibes"]).optional(),

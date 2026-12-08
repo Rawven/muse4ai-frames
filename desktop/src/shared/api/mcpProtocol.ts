@@ -1,5 +1,5 @@
 import { BRAND } from "../brand";
-import { REF_MAX_PER_JOB } from "../constants";
+import { DURATION_MAX_S, DURATION_MIN_S, REF_MAX_PER_JOB } from "../constants";
 import { API_LIST_MAX, API_WAIT_MAX_S, MCP_LEGACY_VERSIONS, MCP_MODERN_VERSIONS } from "./constants";
 import { scopeAllows } from "./scope";
 import { STAFF_TOOL_NAMES, STAFF_TOOLS } from "./staffTools";
@@ -113,6 +113,9 @@ export const TOOLS: ToolDef[] = [
           maxItems: REF_MAX_PER_JOB,
           description: `1–${REF_MAX_PER_JOB} references from POST /v1/references used together in one generation (e.g. two pictures composed into one video). Not combined with the other reference fields.`,
         },
+        first_frame_id: { type: "string", description: "First/last-frame transition (kind=video only): the reference id (from POST /v1/references) of the OPENING frame. Must be sent together with last_frame_id and with no other reference field. The video is directed to start exactly on this image and end exactly on last_frame_id." },
+        last_frame_id: { type: "string", description: "First/last-frame transition (kind=video only): the reference id of the CLOSING frame. Must be sent together with first_frame_id." },
+        duration_seconds: { type: "integer", minimum: DURATION_MIN_S, maximum: DURATION_MAX_S, description: "Requested video length in seconds (video only). It is stated in the message sent to Muse; Muse decides the final length." },
         repeat: { type: "integer", minimum: 1, maximum: 4, default: 1, description: "Number of separate jobs with the same prompt." },
         account: { type: "string", description: "Muse account alias to use, or 'auto' (default)." },
         site: {

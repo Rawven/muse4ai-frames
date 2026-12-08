@@ -196,7 +196,7 @@ export const QueueRow = memo(function QueueRow({ job: j, account: acc, selected,
             <div className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-ink-2">
               <KindIcon kind={j.kind} className="size-3.5 shrink-0" />
               <span>{t(KIND_LABEL[j.kind])}</span>
-              {j.mode === "reference" && j.kind !== "chat" && <span className="text-ink-3">· {t("có tham chiếu")}</span>}
+              {(j.mode === "reference" || j.mode === "frames") && j.kind !== "chat" && <span className="text-ink-3">· {t("có tham chiếu")}</span>}
               <SitePill site={j.site} />
               <ApiSourcePill apiKeyId={j.apiKeyId} />
             </div>

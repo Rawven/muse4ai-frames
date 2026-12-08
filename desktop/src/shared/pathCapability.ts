@@ -104,7 +104,7 @@ export function jobNeeds(j: JobNeedsInput): Need[] {
     for (const a of atts) out.push({ cap: a.kind === "document" ? "chat.attach.doc" : a.kind === "image" ? "chat.attach.image" : "chat.attach.mp4", attachment: a });
     return out;
   }
-  if (j.mode === "reference" || atts.length) {
+  if (j.mode === "reference" || j.mode === "frames" || atts.length) {
     const cap: PathCapKey = j.kind === "video" ? "video.reference" : "image.reference";
     // Each reference carries its size, so the HTTP size cap applies to it (images go inline, videos may be uploaded).
     return atts.length ? atts.map((attachment) => ({ cap, attachment })) : [{ cap }];

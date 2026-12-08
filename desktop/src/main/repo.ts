@@ -119,6 +119,7 @@ const JOB_COLS: Record<string, string> = {
   seen: "seen",
   prompt: "prompt",
   referenceIds: "reference_ids",
+  durationSeconds: "duration_s",
   kind: "kind",
   mode: "mode",
   boundAccountId: "bound_account_id",
@@ -521,6 +522,7 @@ export class Repo {
     mode: r.mode as Job["mode"],
     prompt: String(r.prompt),
     referenceIds: J(r.reference_ids, []) as string[],
+    durationSeconds: N(r.duration_s),
     accountPref: String(r.account_pref),
     accountId: (r.account_id as string) ?? null,
     state: r.state as JobState,
@@ -566,6 +568,7 @@ export class Repo {
     mode: Job["mode"];
     prompt: string;
     referenceIds: string[];
+    durationSeconds?: number | null;
     accountPref: string;
     state: JobState;
     priority: number;
@@ -586,9 +589,9 @@ export class Repo {
     const id = randomUUID();
     this.db
       .prepare(
-        `INSERT INTO jobs(id,batch_id,kind,mode,prompt,reference_ids,account_pref,state,priority,client_request_id,api_key_id,api_fingerprint,
+        `INSERT INTO jobs(id,batch_id,kind,mode,prompt,reference_ids,duration_s,account_pref,state,priority,client_request_id,api_key_id,api_fingerprint,
            site,operation,bound_account_id,source_asset_id,chain_id,step_index,extend_mode,directive,conversation_id,created_at,updated_at,rev)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         id,
@@ -597,6 +600,7 @@ export class Repo {
         j.mode,
         j.prompt,
         JSON.stringify(j.referenceIds),
+        j.durationSeconds ?? null,
         j.accountPref,
         j.state,
         j.priority,

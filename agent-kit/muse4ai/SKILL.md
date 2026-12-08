@@ -29,6 +29,10 @@ Muse videos are short clips (about 8–10 seconds, 1280×720). For a longer piec
 - Several references together: `reference_ids` (one MP4 at most).
 - Video editing uses `kind: "video"` with an MP4 reference and an editing prompt; it can take up to 25 minutes.
 
+## First/last-frame video (start/end frame transition)
+
+To make a video that starts on one exact picture and ends on another, upload both pictures with `POST /v1/references` and pass them to `muse_generate` as `first_frame_id` and `last_frame_id` (both, `kind: "video"`, and no other reference field). The job's `mode` becomes `frames`: the two frames keep their roles end to end and Muse is directed to start exactly on the first and end exactly on the last, interpolating between them. Never pass the two frames through `reference_ids` for this — as a reference group they carry no roles and the closing frame is not landed on. Add `duration_seconds` (2–40) to state the wanted length; it is written into the message to Muse, which still decides the final length.
+
 ## Ask Muse a question or get files back
 
 Call `muse_chat` with the `prompt` (sent verbatim), optional `attachments`, and a unique `request_id`. You get Muse's answer text exactly as Muse wrote it, any files it attached, and a `conversation_id` you can pass next time to continue the same conversation. Muse4AI does not check facts: verify important claims yourself. All jobs on one Muse account share that account's Muse memory.

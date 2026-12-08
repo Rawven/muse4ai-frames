@@ -1,5 +1,5 @@
 import { BRAND } from "../brand";
-import { REF_MAX_PER_JOB } from "../constants";
+import { DURATION_MAX_S, DURATION_MIN_S, REF_MAX_PER_JOB } from "../constants";
 import { API_BUCKETS, API_CHAT_JSON_MAX_BYTES, API_JSON_MAX_BYTES, API_LIST_MAX, API_UNFINISHED_PER_KEY, API_UPLOAD_MAX_BYTES, API_WAIT_MAX_S } from "./constants";
 import { staffPaths, staffSchemas } from "./openapiStaff";
 
@@ -92,7 +92,7 @@ export function openApiDocument(version: string, staff = true): Record<string, u
           properties: {
             kind: { type: "string", enum: ["image", "video"] },
             prompt: { type: "string", minLength: 1, maxLength: 4000 },
-            mode: { type: "string", enum: ["text", "reference"], description: "Defaults to reference when a reference is given" },
+            mode: { type: "string", enum: ["text", "reference", "frames"], description: "Defaults to reference when a reference is given; \"frames\" is set automatically when first_frame_id + last_frame_id are sent" },
             reference_id: { type: "string", description: "From POST /v1/references" },
             reference_asset_id: { type: "string", description: "An image or MP4 output of this key's jobs. MP4 requires kind=video, site=muse and edits in a new conversation (not Extend)." },
             reference_ids: {
@@ -102,6 +102,9 @@ export function openApiDocument(version: string, staff = true): Record<string, u
               maxItems: REF_MAX_PER_JOB,
               description: `1–${REF_MAX_PER_JOB} references from POST /v1/references, composed together (video from image). Not combined with reference_id / reference_asset_id`,
             },
+            first_frame_id: { type: "string", description: "First/last-frame transition (kind=video, site=muse only): reference id of the OPENING frame. Send together with last_frame_id and no reference_id / reference_ids / reference_asset_id. The job's mode becomes \"frames\": the video is directed to start exactly on this image and end exactly on last_frame_id." },
+            last_frame_id: { type: "string", description: "First/last-frame transition (kind=video only): reference id of the CLOSING frame. Send together with first_frame_id." },
+            duration_seconds: { type: "integer", minimum: DURATION_MIN_S, maximum: DURATION_MAX_S, description: "Requested video length in seconds (video only). Stated in the message sent to Muse; Muse decides the final length." },
             repeat: { type: "integer", minimum: 1, maximum: 4, default: 1 },
             account: { type: "string", default: "auto", description: "Account alias (case-insensitive) or auto" },
             site: { type: "string", enum: ["muse"], default: "muse", description: "Muse only; legacy Vibes requests are rejected with capability_unavailable" },
@@ -186,7 +189,7 @@ export function openApiDocument(version: string, staff = true): Record<string, u
           properties: {
             id: { type: "string" },
             kind: { type: "string", enum: ["image", "video", "chat"] },
-            mode: { type: "string", enum: ["text", "reference"] },
+            mode: { type: "string", enum: ["text", "reference", "frames"], description: "\"frames\": first/last-frame transition — the job's two references are the opening and closing frames in that order" },
             prompt: { type: "string" },
             path: { type: ["string", "null"], enum: ["http", "ui", null], description: "How the send went to Muse (direct channel or the Muse web page)" },
             conversation_id: { type: ["string", "null"], description: "App handle of the Muse conversation (opaque, mc_…)" },

@@ -303,6 +303,13 @@ export class McpHandler {
         const refIds = a.reference_ids ?? [];
         if (refIds.length && (a.reference_id || a.reference_asset_id || a.reference_image_base64))
           throw new ApiError(400, "invalid_request", "`reference_ids` không dùng kèm các trường ảnh tham chiếu khác");
+        // First/last-frame transition: the pair travels as its own fields end to end (never folded into
+        // reference_ids here — service/normaliseCreate gives them mode "frames" and the role order).
+        const hasFirst = a.first_frame_id !== undefined;
+        const hasLast = a.last_frame_id !== undefined;
+        if (hasFirst !== hasLast) throw new ApiError(400, "invalid_request", "Chế độ khung đầu/cuối (frames) cần cả `first_frame_id` và `last_frame_id`");
+        if (hasFirst && (refIds.length || a.reference_id || a.reference_asset_id || a.reference_image_base64))
+          throw new ApiError(400, "invalid_request", "`first_frame_id`/`last_frame_id` không dùng kèm các trường ảnh tham chiếu khác");
         let referenceId = a.reference_id;
         if (a.reference_image_base64) {
           if (referenceId || a.reference_asset_id) throw new ApiError(400, "invalid_request", "Chỉ gửi một loại ảnh tham chiếu");
@@ -322,6 +329,11 @@ export class McpHandler {
         else if (refIds.length === 1) body.reference_id = refIds[0];
         if (referenceId) body.reference_id = referenceId;
         if (a.reference_asset_id) body.reference_asset_id = a.reference_asset_id;
+        if (hasFirst) {
+          body.first_frame_id = a.first_frame_id;
+          body.last_frame_id = a.last_frame_id;
+        }
+        if (a.duration_seconds !== undefined) body.duration_seconds = a.duration_seconds;
         if (a.repeat !== undefined) body.repeat = a.repeat;
         if (a.account !== undefined) body.account = a.account;
         if (a.site !== undefined) body.site = a.site;

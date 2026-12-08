@@ -218,7 +218,7 @@ export const JobCard = memo(function JobCard({ job, account }: { job: JobItem; a
               <Button
                 size="sm"
                 onClick={() => {
-                  setDraft(chat ? { prompt: job.prompt, kind: "chat" } : { prompt: job.prompt, kind: job.kind, mode: job.mode === "reference" ? "text" : job.mode });
+                  setDraft(chat ? { prompt: job.prompt, kind: "chat" } : { prompt: job.prompt, kind: job.kind, mode: job.mode === "reference" || job.mode === "frames" ? "text" : job.mode });
                   focusComposer();
                 }}
               >

@@ -93,12 +93,21 @@ export function classifyMuseReply(text: string): MuseReplyClass {
 }
 
 /** Muse picks the mode from the message itself (no mode buttons). */
-export function buildMessage(kind: JobKind, mode: JobMode, prompt: string, referenceMedia?: "image" | "video"): string {
-  if (kind === "video" && mode === "reference" && referenceMedia === "video") return `Edit the attached video according to this request and return the edited MP4 video, not a still image. Use the uploaded video as the source, not a newly imagined scene: ${prompt}`;
+export function buildMessage(kind: JobKind, mode: JobMode, prompt: string, referenceMedia?: "image" | "video", durationSeconds?: number | null): string {
+  // First/last-frame transition. Neither path (direct channel nor UI) has a structured frame input — a turn is
+  // text + attachments — so the two frames' roles are stated as an explicit directive: the attachments arrive in
+  // role order (first frame first, last frame second) and the wording forbids the reference-group reading that
+  // made Muse drop the closing frame. With no duration requested the other templates stay byte-identical.
+  if (kind === "video" && mode === "frames") {
+    const duration = durationSeconds ? ` The video must be exactly ${durationSeconds} seconds long.` : "";
+    return `Generate a short video using the first-frame/last-frame transition (start/end frame mode): the FIRST attached image is the opening frame of the video and the SECOND attached image is the closing frame. Start the video exactly on the first attached image and end it exactly on the second attached image, interpolating the motion smoothly between the two. Use the video model's start-frame and end-frame inputs for these two images in these roles — do not treat them as ordinary reference images, do not swap their order, and do not end on any other image.${duration} ${prompt}`;
+  }
+  const duration = kind === "video" && durationSeconds ? ` The video must be exactly ${durationSeconds} seconds long.` : "";
+  if (kind === "video" && mode === "reference" && referenceMedia === "video") return `Edit the attached video according to this request and return the edited MP4 video, not a still image. Use the uploaded video as the source, not a newly imagined scene: ${prompt}${duration}`;
   if (kind === "image" && mode === "text") return `Generate an image: ${prompt}`;
   if (kind === "image" && mode === "reference") return `Edit the attached image: ${prompt}`;
-  if (kind === "video" && mode === "text") return `Generate a short video: ${prompt}`;
-  return `Animate the attached image into a short video, using it as the first frame: ${prompt}`;
+  if (kind === "video" && mode === "text") return `Generate a short video: ${prompt}${duration}`;
+  return `Animate the attached image into a short video, using it as the first frame: ${prompt}${duration}`;
 }
 
 export const CHROME_UA = (chromeVersion: string) =>

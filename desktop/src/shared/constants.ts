@@ -16,6 +16,14 @@ export const BATCH_MAX_JOBS = 1000; // R11
 export const REPEAT_MIN = 1;
 export const REPEAT_MAX = 4;
 
+/**
+ * Optional caller-set video length (`duration_seconds` on job create). The bridge has no structured duration
+ * control — the number is rendered into the message Muse receives — so the range only keeps requests sane:
+ * Muse's own clips run 2–10 s and its multi-shot relays reach 40 s.
+ */
+export const DURATION_MIN_S = 2;
+export const DURATION_MAX_S = 40;
+
 export const PRE_SUBMIT_RETRY_DELAYS_MS = [30_000, 120_000]; // R4: 2 retries
 export const DOWNLOAD_RETRY_DELAYS_MS = [5_000, 15_000, 45_000]; // R4: up to 3 download retries
 

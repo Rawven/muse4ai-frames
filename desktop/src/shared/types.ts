@@ -9,7 +9,12 @@ import type { AccountExecution, BridgeStatus, ExecMode, ExecPath } from "./execu
 export type JobKind = "image" | "video" | "chat";
 /** What a stored output is: media (library) or any other file Muse returned (R83). */
 export type AssetKind = "image" | "video" | "file";
-export type JobMode = "text" | "reference";
+/**
+ * `frames` (first/last-frame transition): a video job whose two references are the opening and closing frames in
+ * that order — referenceIds[0] is the first frame, referenceIds[1] is the last frame. The role lives in the mode,
+ * never in array position alone, so a plain `reference` job with two images is never reinterpreted.
+ */
+export type JobMode = "text" | "reference" | "frames";
 
 export type JobState =
   | "queued"
@@ -289,6 +294,8 @@ export interface Job {
   mode: JobMode;
   prompt: string;
   referenceIds: string[];
+  /** Caller-set video length in seconds (API `duration_seconds`); null = not requested. Rendered into the sent message — Muse has no structured duration input on either path. */
+  durationSeconds: number | null;
   accountPref: string;
   accountId: string | null;
   state: JobState;

@@ -96,6 +96,9 @@ export function capKey(kind: JobKind, mode: JobMode, site: Site = "muse", operat
   if (site === "vibes") return operation === "extend" ? "vibes.video.extend" : (`vibes.video.${mode}` as CapabilityKey);
   if (operation === "extend") return "muse.video.extend";
   if (kind === "chat") return "chat.text";
+  // `frames` rides on the verified video.reference capability: the transport (images + one message to a Muse
+  // session) is identical — only the message template and the references' roles differ.
+  if (mode === "frames") return "video.reference";
   return `${kind}.${mode}` as CapabilityKey;
 }
 

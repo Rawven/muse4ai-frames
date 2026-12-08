@@ -244,6 +244,7 @@ export class ApiService {
         mode: n.mode,
         prompt: n.prompt,
         referenceIds: refIds,
+        durationSeconds: n.duration_seconds ?? null,
         accountPref,
         repeat: n.repeat,
         clientRequestId: crid,
