@@ -748,7 +748,17 @@ export class Coordinator {
 
   /** One scheduler pass (also callable directly from tests). */
   runScheduler(): void {
-    if (this.stopped || this.queueStartupHeld) return;
+    if (this.stopped) return;
+    // Leaked "busy": the state is written only by a live run (startRun) and cleared by that run's finally or by
+    // recover() at start-up. A run whose finally never reset it (e.g. stop() during a quit the process survived)
+    // would otherwise pin the account busy forever — no run registered, no session check, no probe, no new work.
+    // Heal it here, every pass: busy with no live run and no lease is always stale.
+    for (const a of this.repo.listAccounts()) {
+      if (a.state === "busy" && !this.leases.has(a.id) && this.runsOn(a.id).length === 0) {
+        this.d.log("warn", "account", "busy state leaked; back to ready", { id: a.id });
+        this.setAccount(a.id, { state: "ready", stateUntil: null });
+      }
+    }
     const s = this.settings();
     const proxies = new Map(this.repo.listProxies().map((p) => [p.id, p]));
     const accounts = this.repo.listAccounts();
