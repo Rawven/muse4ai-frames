@@ -138,6 +138,24 @@ export function openApiDocument(version: string, staff = true): Record<string, u
             directive: { type: "string", maxLength: 1000, description: "Required for mode directive; used for every step of this chain" },
             times: { type: "integer", minimum: 1, maximum: 6, default: 1, description: "Muse: at most 6" },
             target_seconds: { type: "integer", minimum: 15, maximum: 60, multipleOf: 5, description: "Stop once the output is at least this long (Muse: at most 60; length per step is not guaranteed)" },
+            characters: {
+              type: "array",
+              minItems: 1,
+              maxItems: CHARACTERS_MAX,
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: ["name"],
+                properties: {
+                  name: { type: "string", description: "The character's name as the message should call them." },
+                  reference_id: { type: "string", description: "Optional: an uploaded image that IS this character; it must exist and be an image. An extend send carries no attachments, so the picture itself does not ride — the step message names the character and their rule in words." },
+                  appearance: { type: "string", description: "Optional: the appearance rule (e.g. \"voice only, never on screen\"). Required when there is no reference_id." },
+                },
+              },
+              description: "Character table (Muse chains only): the standing cast every step's message names, in the same words as a generate job's characters — a template-layer directive. Refused on Vibes chains.",
+            },
+            pov_lock: { type: "boolean", description: "POV discipline (Muse chains only): every step's message states that the camera is the protagonist's eyes — the protagonist's body and face never appear, no third-person cut, no other person on screen." },
+            execution_path: { type: "string", enum: ["auto", "http", "ui"], default: "auto", description: "Demand one execution path for the chain's steps. A step is pinned to the path that made its source video, so this is a guard: a demand matching the pinned path is recorded on the chain, a demand for the other path is refused at creation (422 capability_unavailable) — never silently rerouted. Absent or \"auto\" = no demand, as before." },
           },
         },
         ChainStep: {
@@ -161,6 +179,7 @@ export function openApiDocument(version: string, staff = true): Record<string, u
             stop_reason: { type: ["string", "null"], description: "Vietnamese, same wording as the app" },
             mode: { type: "string", enum: ["auto", "directive"] },
             directive: { type: ["string", "null"] },
+            execution_path: { type: "string", enum: ["auto", "http", "ui"], description: "The execution path demanded at creation (guard pinned to the source's path); \"auto\" = not demanded" },
             plan: { type: "object", description: "{times} or {target_seconds}" },
             max_steps: { type: "integer" },
             steps_done: { type: "integer" },

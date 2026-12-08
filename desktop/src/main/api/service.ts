@@ -471,7 +471,15 @@ export class ApiService {
     this.requireScope(ctx, "generate");
     const body = parseOrThrow(extendSchema, raw ?? {});
     const plan = normaliseExtend("", body, MUSE_EXTEND_MAX_STEPS);
-    const n = { conversation_id: conversationId, mode: plan.mode, directive: plan.directive, plan: plan.plan };
+    const n = {
+      conversation_id: conversationId,
+      mode: plan.mode,
+      directive: plan.directive,
+      plan: plan.plan,
+      ...(plan.characters !== undefined ? { characters: plan.characters } : {}),
+      ...(plan.pov_lock !== undefined ? { pov_lock: plan.pov_lock } : {}),
+      ...(plan.execution_path !== undefined ? { execution_path: plan.execution_path } : {}),
+    };
     const fp = fingerprint(n);
     const crid = `api:${ctx.id}:${idemKey ?? randomUUID()}`;
     const replay = idemKey ? this.replayChain(crid, fp, base, ctx) : null;
@@ -567,13 +575,23 @@ export class ApiService {
     return { replayed: true, chain: this.chainView(existing.id, base, ctx.id), jobs: this.d.repo.jobsForChain(existing.id).slice(0, 1).map((j) => this.view(j, base, ctx.id)) };
   }
 
-  private startChain(ctx: KeyCtx, assetId: string, n: Pick<NormalisedExtend, "mode" | "directive" | "plan">, fp: string, crid: string, idemKey: string | null, base: string): { replayed: boolean; chain: ApiChain; jobs: ApiJob[] } {
+  private startChain(ctx: KeyCtx, assetId: string, n: Pick<NormalisedExtend, "mode" | "directive" | "plan" | "characters" | "pov_lock" | "execution_path">, fp: string, crid: string, idemKey: string | null, base: string): { replayed: boolean; chain: ApiChain; jobs: ApiJob[] } {
     if (this.d.store.countUnfinished(ctx.id) + 1 > API_UNFINISHED_PER_KEY) {
       throw new ApiError(429, "queue_full", `Khoá này đã có ${API_UNFINISHED_PER_KEY} lượt chưa xong — chờ bớt rồi gửi tiếp`, { retryAfterS: 60 });
     }
+    // Character pictures are handed to the coordinator as stored characters (same mapping as create): the chain
+    // keeps the table and every step job copies it; existence is checked here so a typo'd id is a clean 400.
+    const characters = (n.characters ?? []).map((c) => ({
+      name: c.name,
+      referenceId: c.reference_id ?? null,
+      appearance: c.appearance ?? null,
+    }));
+    for (const c of characters) {
+      if (c.referenceId && !this.d.repo.getRef(c.referenceId)) throw new ApiError(400, "invalid_request", "Không có ảnh tham chiếu này — tải lên lại qua POST /v1/references", { errors: [{ path: "characters", message: "không tồn tại" }] });
+    }
     let r: ReturnType<Coordinator["startExtend"]>;
     try {
-      r = this.d.coord.startExtend({ assetId, mode: n.mode, directive: n.directive, plan: n.plan, clientRequestId: crid, api: { keyId: ctx.id, fingerprint: fp } });
+      r = this.d.coord.startExtend({ assetId, mode: n.mode, directive: n.directive, characters, povLock: n.pov_lock ?? false, execPref: n.execution_path === "http" || n.execution_path === "ui" ? n.execution_path : null, plan: n.plan, clientRequestId: crid, api: { keyId: ctx.id, fingerprint: fp } });
     } catch (e) {
       if (e instanceof CommandError) {
         if (e.code === "not_found") throw new ApiError(404, "not_found", e.message);

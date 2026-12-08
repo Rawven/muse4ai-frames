@@ -8,6 +8,21 @@ import { tl, type Locale } from "../i18n";
 
 // §4.8 request bodies. Unknown fields are refused so typos surface instead of being ignored.
 
+/** The character table, one shape for create and extend (REST and MCP alike). */
+const characterTableSchema = z
+  .array(
+    z
+      .object({
+        name: z.string().min(1).max(100),
+        reference_id: z.string().min(1).max(100).optional(),
+        appearance: z.string().min(1).max(300).optional(),
+      })
+      .strict(),
+  )
+  .min(1)
+  .max(CHARACTERS_MAX)
+  .optional();
+
 export const createJobSchema = z
   .object({
     kind: z.enum(["image", "video"]),
@@ -34,19 +49,7 @@ export const createJobSchema = z
      * with a `reference_id` has that picture attached after the job's own references, in array order, and the
      * message names every character's role explicitly; without one the character is a words-only rule.
      */
-    characters: z
-      .array(
-        z
-          .object({
-            name: z.string().min(1).max(100),
-            reference_id: z.string().min(1).max(100).optional(),
-            appearance: z.string().min(1).max(300).optional(),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(CHARACTERS_MAX)
-      .optional(),
+    characters: characterTableSchema,
     /** Optional POV discipline (video only): the message forbids showing the protagonist and any third-person cut. */
     pov_lock: z.boolean().optional(),
     repeat: z.number().int().optional(),
@@ -106,6 +109,25 @@ export interface NormalisedCreate {
   site?: "vibes";
 }
 
+/**
+ * The character-table rules, one implementation for create and extend: a name per character, a picture-less
+ * character needs an appearance rule, and one picture plays one role. `taken` holds the ids the request itself
+ * already uses as frames/references (an extend request has none), so a character picture cannot double as one.
+ */
+function validateCharacters(characters: { name: string; reference_id?: string; appearance?: string }[] | undefined, taken: Set<string>): void {
+  const seen = new Set<string>();
+  for (const c of characters ?? []) {
+    if (!c.name.trim()) throw invalid("Mỗi nhân vật cần `name` (tên vai)", "characters");
+    if (c.reference_id) {
+      if (seen.has(c.reference_id)) throw invalid("Hai nhân vật không dùng chung một `reference_id`", "characters");
+      if (taken.has(c.reference_id)) throw invalid("`reference_id` của nhân vật trùng với ảnh khung/ảnh tham chiếu của lượt", "characters");
+      seen.add(c.reference_id);
+    } else if (!c.appearance) {
+      throw invalid("Nhân vật không có `reference_id` cần `appearance` (quy tắc xuất hiện)", "characters");
+    }
+  }
+}
+
 /** Fills defaults so equal requests have equal fingerprints (R27). Range checks for repeat live here (R11). */
 export function normaliseCreate(b: CreateJobBody): NormalisedCreate {
   // First/last-frame transition: the two frames arrive as separate role fields and are normalised into mode
@@ -121,17 +143,7 @@ export function normaliseCreate(b: CreateJobBody): NormalisedCreate {
     if (b.kind !== "video") throw invalid("`characters`/`pov_lock` chỉ dùng cho video", b.characters !== undefined ? "characters" : "pov_lock");
     if (b.site === "vibes") throw invalid("`characters`/`pov_lock` chỉ có trên Muse", "characters");
     const taken = new Set<string>([b.first_frame_id, b.last_frame_id, b.reference_id, ...(b.reference_ids ?? [])].filter((x): x is string => !!x));
-    const seen = new Set<string>();
-    for (const c of b.characters ?? []) {
-      if (!c.name.trim()) throw invalid("Mỗi nhân vật cần `name` (tên vai)", "characters");
-      if (c.reference_id) {
-        if (seen.has(c.reference_id)) throw invalid("Hai nhân vật không dùng chung một `reference_id`", "characters");
-        if (taken.has(c.reference_id)) throw invalid("`reference_id` của nhân vật trùng với ảnh khung/ảnh tham chiếu của lượt", "characters");
-        seen.add(c.reference_id);
-      } else if (!c.appearance) {
-        throw invalid("Nhân vật không có `reference_id` cần `appearance` (quy tắc xuất hiện)", "characters");
-      }
-    }
+    validateCharacters(b.characters, taken);
   }
   if (hasFirst) {
     if (b.kind !== "video") throw invalid("`first_frame_id`/`last_frame_id` chỉ dùng cho video", "first_frame_id");
@@ -197,6 +209,19 @@ export const extendSchema = z
     directive: z.string().max(EXTEND_DIRECTIVE_MAX * 4).optional(),
     times: z.number().int().optional(),
     target_seconds: z.number().int().optional(),
+    /**
+     * Optional character table (Muse chains only): the standing cast every step's message names — same shape
+     * and rules as on create. An extend send carries no attachments, so a pictured character is named by words
+     * (name + rule), never by attachment position.
+     */
+    characters: characterTableSchema,
+    /** Optional POV discipline (Muse chains only): every step's message carries the POV paragraph. */
+    pov_lock: z.boolean().optional(),
+    /**
+     * Optional execution-path demand (Muse chains only): a guard, not a steering wheel — a step runs on the
+     * path that made its source, so a demand for the other path is refused at creation, never silently rerouted.
+     */
+    execution_path: z.enum(["auto", "http", "ui"]).optional(),
   })
   .strict();
 export type ExtendBody = z.infer<typeof extendSchema>;
@@ -206,6 +231,12 @@ export interface NormalisedExtend {
   mode: ExtendMode;
   directive: string | null;
   plan: ChainPlan;
+  /** Present only when the caller sent it, so fingerprints of requests without it stay as before (R27). */
+  characters?: { name: string; reference_id?: string; appearance?: string }[];
+  /** Present only when the caller sent it, so fingerprints of requests without it stay as before (R27). */
+  pov_lock?: boolean;
+  /** Present only when the caller sent it, so fingerprints of requests without it stay as before (R27). */
+  execution_path?: "auto" | "http" | "ui";
 }
 
 /** Exactly one of times / target_seconds (neither = times 1); directive only for mode "directive". */
@@ -221,7 +252,18 @@ export function normaliseExtend(assetId: string, b: ExtendBody, maxSteps: number
   const directive = mode === "directive" ? normaliseDirective(b.directive) : null;
   if (mode === "directive" && !directive) throw invalid("Chế độ \"directive\" cần `directive` (mô tả đoạn kéo dài)", "directive");
   if (directive && directive.length > EXTEND_DIRECTIVE_MAX) throw invalid(`\`directive\` tối đa ${EXTEND_DIRECTIVE_MAX} ký tự`, "directive");
-  return { asset_id: assetId, mode, directive, plan };
+  // The chain's standing demands obey the create-side character rules; an extend request has no frames or
+  // references of its own, so the taken set is empty.
+  if (b.characters !== undefined || b.pov_lock !== undefined) validateCharacters(b.characters, new Set());
+  return {
+    asset_id: assetId,
+    mode,
+    directive,
+    plan,
+    ...(b.characters !== undefined ? { characters: b.characters } : {}),
+    ...(b.pov_lock !== undefined ? { pov_lock: b.pov_lock } : {}),
+    ...(b.execution_path !== undefined ? { execution_path: b.execution_path } : {}),
+  };
 }
 
 function invalid(detail: string, path: string): ApiError {
@@ -303,19 +345,7 @@ export const mcpGenerateSchema = z
     duration_seconds: z.number().int().min(DURATION_MIN_S).max(DURATION_MAX_S).optional(),
     execution_path: z.enum(["auto", "http", "ui"]).optional(),
     aspect_ratio: z.enum(ASPECT_RATIOS).optional(),
-    characters: z
-      .array(
-        z
-          .object({
-            name: z.string().min(1).max(100),
-            reference_id: z.string().min(1).max(100).optional(),
-            appearance: z.string().min(1).max(300).optional(),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(CHARACTERS_MAX)
-      .optional(),
+    characters: characterTableSchema,
     pov_lock: z.boolean().optional(),
     repeat: z.number().int().optional(),
     account: z.string().min(1).max(100).optional(),
@@ -333,6 +363,9 @@ export const mcpExtendSchema = z
     directive: z.string().max(EXTEND_DIRECTIVE_MAX * 4).optional(),
     times: z.number().int().optional(),
     target_seconds: z.number().int().optional(),
+    characters: characterTableSchema,
+    pov_lock: z.boolean().optional(),
+    execution_path: z.enum(["auto", "http", "ui"]).optional(),
     request_id: z.string().min(1).max(API_IDEMPOTENCY_MAX).regex(/^[\x20-\x7e]+$/, "chỉ ký tự ASCII in được").optional(),
     wait_seconds: z.number().int().min(0).max(API_WAIT_MAX_S).optional(),
   })

@@ -9,7 +9,7 @@
 | `muse_list_jobs` | Jobs made with this key, newest first. | `status`, `limit`, `cursor` |
 | `muse_cancel_job` | Cancel an unfinished job. If Muse already started, it may still finish and count usage. | `job_id` |
 | `muse_approve_job` | Resolve one of your jobs waiting in `needs_review`: `import` picks up the result Muse already made, `resend` queues it again, `dismiss` cancels it. Omit `resolution` for the safe default (import when possible, else resend). REST: `POST /v1/jobs/{id}/approve`. | `job_id`, `resolution` (`import`/`resend`/`dismiss`), `wait_seconds` |
-| `muse_extend_video` | Make a Muse video longer step by step (only when `muse_status` lists `muse.video.extend`). Gain per step is not guaranteed. | `asset_id` or `conversation_id`, `mode` (`auto`/`directive`), `directive`, `times` (1–6) or `target_seconds` (15–60), `request_id`, `wait_seconds` |
+| `muse_extend_video` | Make a Muse video longer step by step (only when `muse_status` lists `muse.video.extend`). Gain per step is not guaranteed. | `asset_id` or `conversation_id`, `mode` (`auto`/`directive`), `directive`, `times` (1–6) or `target_seconds` (15–60), `characters`, `pov_lock`, `execution_path`, `request_id`, `wait_seconds` |
 | `muse_get_extend` | One extend chain: status, steps, latest output. | `chain_id`, `wait_seconds` |
 | `muse_delete_output` | Move one output of one of your finished jobs to the PC's trash; the user can restore it there. The job stays in the history with that output `available: false`. Needs Muse4AI 2.1.0-beta.2 or newer. | `asset_id` |
 

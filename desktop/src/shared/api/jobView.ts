@@ -1,4 +1,5 @@
 import { tl, type Locale } from "../i18n";
+import type { ExecMode } from "../execution";
 import { ERROR_LABEL, JOB_LABEL, TERMINAL } from "../jobMachine";
 import type { Asset, ChainPlan, ChainStatus, ExtendMode, Job, JobState } from "../types";
 
@@ -185,6 +186,8 @@ export interface ApiChain {
   stop_reason: string | null;
   mode: ExtendMode;
   directive: string | null;
+  /** The path the caller demanded for the chain's steps (API `execution_path` on extend): a guard pinned to the source's path; "auto" = not demanded. */
+  execution_path: "auto" | "http" | "ui";
   plan: { times: number } | { target_seconds: number };
   max_steps: number;
   steps_done: number;
@@ -207,7 +210,7 @@ export function apiPlan(p: ChainPlan): ApiChain["plan"] {
 }
 
 export function toApiChain(
-  c: { id: string; site?: "muse" | "vibes"; status: ChainStatus; reason: string | null; mode: ExtendMode; directive: string | null; plan: ChainPlan; maxSteps: number; stepsDone: number; accountAlias: string | null; rootAssetId: string; lastAssetId: string | null; createdAt: number; updatedAt: number; rev: number },
+  c: { id: string; site?: "muse" | "vibes"; status: ChainStatus; reason: string | null; mode: ExtendMode; directive: string | null; execPref?: ExecMode | null; plan: ChainPlan; maxSteps: number; stepsDone: number; accountAlias: string | null; rootAssetId: string; lastAssetId: string | null; createdAt: number; updatedAt: number; rev: number },
   steps: { step: number; jobId: string; state: JobState; asset: Asset | null }[],
   latest: Asset | null,
   link: (a: Asset) => { url: string; expiresAt: number } | null,
@@ -223,6 +226,7 @@ export function toApiChain(
     stop_reason: say(locale, c.reason),
     mode: c.mode,
     directive: c.directive,
+    execution_path: c.execPref ?? "auto",
     plan: apiPlan(c.plan),
     max_steps: c.maxSteps,
     steps_done: c.stepsDone,

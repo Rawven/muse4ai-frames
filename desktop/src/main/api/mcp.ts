@@ -415,7 +415,7 @@ export class McpHandler {
         s.requireScope(ctx, "generate");
         const a = parseOrThrow(mcpExtendSchema, args);
         const body: Record<string, unknown> = {};
-        for (const k of ["mode", "directive", "times", "target_seconds"] as const) if (a[k] !== undefined) body[k] = a[k];
+        for (const k of ["mode", "directive", "times", "target_seconds", "characters", "pov_lock", "execution_path"] as const) if (a[k] !== undefined) body[k] = a[k];
         // rev 7.1 R65: exactly one source selector — an output you own, or a conversation whose head you own.
         const r = a.conversation_id ? s.extendConversation(ctx, a.conversation_id, body, a.request_id ?? null, req.base) : s.extend(ctx, a.asset_id!, body, a.request_id ?? null, req.base);
         let chain = r.chain;
