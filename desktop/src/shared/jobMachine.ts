@@ -82,16 +82,18 @@ export function allowedActions(state: JobState, ctx: { errorClass?: ErrorClass |
 const TRANSITIONS: Record<JobState, JobState[]> = {
   // queued → failed: a job whose demanded execution path (API `execution_path`) disappears app-wide before any
   // send fails from the queue with the reason recorded — it is never rerouted to the other path unsent.
+  // held / retry_wait / needs_review → failed: only the startup discard (Coordinator.discardLeftoverJobs) takes
+  // these edges — at launch nothing is running, so a leftover job ends instead of being resumed or reviewed.
   queued: ["preparing", "held", "cancelled", "queued", "failed"],
-  held: ["queued", "cancelled"],
+  held: ["queued", "cancelled", "failed"],
   preparing: ["submitting", "retry_wait", "queued", "held", "cancelled", "failed"],
   submitting: ["submitted", "retry_wait", "needs_review", "failed", "queued"],
   submitted: ["generating", "downloading", "needs_review", "failed", "cancelled"],
   generating: ["downloading", "needs_review", "failed", "cancelled"],
   downloading: ["completed", "download_retry", "failed", "needs_review"],
   download_retry: ["downloading", "failed", "needs_review"],
-  retry_wait: ["queued", "cancelled", "held"],
-  needs_review: ["downloading", "queued", "cancelled", "completed"],
+  retry_wait: ["queued", "cancelled", "held", "failed"],
+  needs_review: ["downloading", "queued", "cancelled", "completed", "failed"],
   completed: [],
   failed: ["queued"],
   cancelled: ["queued"],
@@ -129,6 +131,7 @@ export const ERROR_LABEL: Record<ErrorClass, string> = {
   HTTP_PROTOCOL_MISMATCH: "Muse đổi cách trả dữ liệu của kênh trực tiếp",
   HTTP_FETCH_FAILED: "Không tải được tệp qua kênh trực tiếp",
   ANOMALY_REPORTED: "Muse báo hoạt động bất thường",
+  DISCARDED_ON_STARTUP: "Ứng dụng khởi động lại — lượt chưa hoàn thành bị loại bỏ",
   UNKNOWN: "Lỗi không xác định",
 };
 
@@ -151,6 +154,7 @@ export const ERROR_HINT: Partial<Record<ErrorClass, string>> = {
   NOT_ACCEPTED: "Gửi lại",
   EMPTY_RESPONSE: "Thử lại",
   ANOMALY_REPORTED: "Kiểm tài khoản trên Muse rồi cho chạy lại",
+  DISCARDED_ON_STARTUP: "Gửi lại nếu cần",
 };
 
 /**

@@ -67,6 +67,8 @@ export type ErrorClass =
   | "HTTP_FETCH_FAILED"
   /** Build 2.0 R90: Muse reported unusual activity / a restricted account — pause, never switch paths. */
   | "ANOMALY_REPORTED"
+  /** Startup policy: a job the previous process left unfinished was discarded at launch instead of resumed. */
+  | "DISCARDED_ON_STARTUP"
   | "UNKNOWN";
 
 export type ProxyScheme = "http" | "https" | "socks5";

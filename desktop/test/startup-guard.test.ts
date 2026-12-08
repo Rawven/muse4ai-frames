@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { shouldHoldQueueOnStartup } from "../src/main/startupGuard";
+import { shouldDiscardLeftoverJobsOnStartup } from "../src/main/startupGuard";
 
 describe("startup queue guard", () => {
-  it("holds persisted work by default", () => {
-    expect(shouldHoldQueueOnStartup(undefined, false)).toBe(true);
+  it("discards leftover jobs by default", () => {
+    expect(shouldDiscardLeftoverJobsOnStartup(undefined, false)).toBe(true);
   });
 
-  it("only resumes when explicitly set to 0", () => {
-    expect(shouldHoldQueueOnStartup("0", false)).toBe(false);
-    expect(shouldHoldQueueOnStartup("1", false)).toBe(true);
+  it("only reconciles (legacy recover) when explicitly set to 0", () => {
+    expect(shouldDiscardLeftoverJobsOnStartup("0", false)).toBe(false);
+    expect(shouldDiscardLeftoverJobsOnStartup("1", false)).toBe(true);
   });
 
-  it("does not hold the isolated test harness", () => {
-    expect(shouldHoldQueueOnStartup(undefined, true)).toBe(false);
+  it("does not discard in the isolated test harness", () => {
+    expect(shouldDiscardLeftoverJobsOnStartup(undefined, true)).toBe(false);
   });
 });

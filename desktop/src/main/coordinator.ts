@@ -224,8 +224,6 @@ export class Coordinator {
   /** R75: “Tất cả tài khoản Muse đã hết hạn mức” is shown once until an account works again. */
   private allQuotaNotified = false;
   private stopped = false;
-  /** Fail-closed startup mode: leave every stored job untouched until an explicit opt-out at launch. */
-  private queueStartupHeld = false;
   engineExtra: Pick<EngineStatus, "gpuCompositing" | "osTransparency" | "osReducedMotion"> = { gpuCompositing: true, osTransparency: true, osReducedMotion: false };
   windowVisible = () => true;
 
@@ -301,16 +299,20 @@ export class Coordinator {
    * `deferSessionChecks`: the app shell calls revalidateSessions() itself once the window has drawn its first frame,
    * so the account pages (one Chromium renderer each) do not compete with the first paint.
    */
-  async init(opts: { deferSessionChecks?: boolean; holdQueueOnStartup?: boolean } = {}): Promise<void> {
-    this.queueStartupHeld = opts.holdQueueOnStartup ?? false;
-    if (!this.queueStartupHeld) this.recover();
+  /**
+   * `discardLeftoverJobs`: the app shell passes the startup queue policy (see startupGuard.ts) — a previous
+   * process's unfinished jobs are discarded instead of reconciled, so the queue starts clean.
+   */
+  async init(opts: { deferSessionChecks?: boolean; discardLeftoverJobs?: boolean } = {}): Promise<void> {
+    if (opts.discardLeftoverJobs) this.discardLeftoverJobs();
+    else this.recover();
     await this.refreshDisk();
     if (this.d.timers !== false) {
-      if (!this.queueStartupHeld) this.tickTimer = setInterval(() => void this.tick(), 1000);
+      this.tickTimer = setInterval(() => void this.tick(), 1000);
       this.diskTimer = setInterval(() => void this.refreshDisk(), 60_000);
     }
-    if (!opts.deferSessionChecks && !this.queueStartupHeld) this.revalidateSessions();
-    if (!this.queueStartupHeld) this.requestSchedule();
+    if (!opts.deferSessionChecks) this.revalidateSessions();
+    this.requestSchedule();
   }
 
   private sessionsRevalidated = false;
@@ -320,7 +322,7 @@ export class Coordinator {
   }
   /** Re-validate sessions of accounts that were active before restart; Vibes only where it was ever ready (R42). Once per run. */
   revalidateSessions(): void {
-    if (this.sessionsRevalidated || this.stopped || this.queueStartupHeld) return;
+    if (this.sessionsRevalidated || this.stopped) return;
     this.sessionsRevalidated = true;
     this.firstFrameAt ??= this.now();
     void this.recoverHttpSources().catch(() => undefined);
@@ -338,7 +340,7 @@ export class Coordinator {
    * read (HttpJobRunner.findOldSources), so they can be extended. Accounts with nothing to recover open no channel.
    */
   async recoverHttpSources(): Promise<number> {
-    if (this.httpSourcesRecovered || this.stopped || this.queueStartupHeld || !this.d.channelFor || !this.settings().bridgeHttpEnabled) return 0;
+    if (this.httpSourcesRecovered || this.stopped || !this.d.channelFor || !this.settings().bridgeHttpEnabled) return 0;
     this.httpSourcesRecovered = true;
     let recovered = 0;
     for (const a of this.repo.listAccounts()) {
@@ -394,7 +396,6 @@ export class Coordinator {
 
   /** F10 / R12 — restore queue and leases from the local store before accepting input. */
   recover(): void {
-    if (this.queueStartupHeld) return;
     const now = this.now();
     let recovered = 0;
     // Steps of the previous run that never ended would show “Đang chạy” forever; the jobs themselves are reconciled below.
@@ -416,6 +417,31 @@ export class Coordinator {
     this.media().cleanupOrphans(new Set(this.repo.jobsInStates(["submitting", "submitted", "generating", "downloading", "download_retry"]).map((j) => j.id)));
     this.recovered = recovered > 0 || review > 0 ? { recovered, review } : null;
     this.d.log("info", "recovery", "restored queue", { recovered, review, interrupted, at: now });
+  }
+
+  /**
+   * Startup queue policy (the default at launch; recover() above is the opt-out) — jobs a previous process
+   * left unfinished are discarded, never resumed: each one ends `failed` with DISCARDED_ON_STARTUP, so an
+   * API/MCP caller sees a startup discard, not an ordinary failure and not a user cancel. Completed jobs,
+   * their assets and conversation records are untouched — only the unfinished job records end. Accounts
+   * reset exactly as in recover(), and tick/scheduler/probes then run as usual: the queue starts clean and
+   * new work dispatches at once.
+   */
+  discardLeftoverJobs(): number {
+    const now = this.now();
+    // Steps of the previous run that never ended would show "Đang chạy" forever.
+    const interrupted = this.repo.closeOpenAttempts(now, "app đóng trước khi bước này xong");
+    const leftover = this.repo.jobsInStates(["queued", "held", "preparing", "submitting", "submitted", "generating", "downloading", "download_retry", "retry_wait", "needs_review"]);
+    for (const j of leftover) {
+      this.setJob(j, "failed", { errorClass: "DISCARDED_ON_STARTUP", errorMessage: ERROR_LABEL.DISCARDED_ON_STARTUP, stateUntil: null });
+    }
+    for (const a of this.repo.listAccounts()) {
+      if (a.state === "busy" || a.state === "logging_in" || a.state === "takeover") this.setAccount(a.id, { state: "ready", stateUntil: null });
+    }
+    // Nothing is in flight after the discard, so every staging folder belongs to a dead job.
+    this.media().cleanupOrphans(new Set());
+    this.d.log("info", "recovery", "discarded leftover jobs on startup", { discarded: leftover.length, interrupted, at: now });
+    return leftover.length;
   }
 
   private media(): MediaStore {
@@ -739,7 +765,7 @@ export class Coordinator {
 
   // ======================================================== scheduling
   requestSchedule(): void {
-    if (this.stopped || this.queueStartupHeld || this.schedTimer) return;
+    if (this.stopped || this.schedTimer) return;
     this.schedTimer = setTimeout(() => {
       this.schedTimer = null;
       this.runScheduler();
@@ -919,7 +945,7 @@ export class Coordinator {
 
   /** Timers: retry_wait due, timed account states, daily counters. */
   async tick(): Promise<void> {
-    if (this.stopped || this.queueStartupHeld) return;
+    if (this.stopped) return;
     const now = this.now();
     // R102: a proxy change whose “Dừng chờ” question was never answered stops holding the account.
     for (const [id, l] of this.leases) if (l.kind === "proxy" && l.until !== undefined && l.until <= now) this.cancelProxyChange(id);

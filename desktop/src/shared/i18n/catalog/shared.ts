@@ -117,6 +117,7 @@ export default {
   "Kênh trực tiếp mất kết nối": "Direct channel connection lost",
   "Muse đổi cách trả dữ liệu của kênh trực tiếp": "Muse changed the direct channel response format",
   "Không tải được tệp qua kênh trực tiếp": "Cannot download file via direct channel",
+  "Ứng dụng khởi động lại — lượt chưa hoàn thành bị loại bỏ": "The app restarted — the unfinished job was discarded",
   "Lỗi không xác định": "Unknown error",
   "Vibes đang tạo": "Vibes is generating",
   "Đăng nhập lại": "Sign in again",
@@ -126,6 +127,7 @@ export default {
   "Kiểm tra hoặc đổi proxy": "Check or change proxy",
   "Chờ bản cập nhật": "Wait for an update",
   "Kiểm tài khoản trên Muse rồi cho chạy lại": "Check the account on Muse, then resume",
+  "Gửi lại nếu cần": "Resend if needed",
   // shared/museExtend.ts
   "Đến khoảng trên Muse tối đa 60 giây": "Target duration on Muse is limited to 60 seconds",
   "Mục tiêu phải dài hơn video nguồn": "Target duration must exceed the source video length",
