@@ -40,7 +40,7 @@ import { downloadRetryDelay, preSubmitRetryDelay } from "../shared/retry";
 import { capKey, schedule, type SchedAccount } from "../shared/scheduler";
 import { suggestProxy } from "../shared/proxyShare";
 import { clampInt, EXEC_DEFAULTS, GLOBAL_CONCURRENCY_RANGE, inRange, MAX_CONCURRENT_RANGE, SELF_CHECK_FIRST_MS, UI_MAX_RANGE, UI_PAGES_RANGE, UI_PAGE_MIN_FREE_BYTES, type ExecMode, type ExecPath, type HttpReason, type BridgeStatus, EXEC_REASON_LABEL } from "../shared/execution";
-import { anyPathSupports, jobNeeds, type AttachmentNeed } from "../shared/pathCapability";
+import { anyPathSupports, jobNeeds, pathSupports, type AttachmentNeed } from "../shared/pathCapability";
 import { CHAT_ATTACH_MAX, CHAT_ATTACH_TOTAL_MAX, validateChatPrompt } from "../shared/chat";
 import { ExecutionManager, type HttpTimings } from "./execution";
 import { GW_CONV_PREFIX, HttpJobRunner, httpSourceFp } from "./httpRunner";
@@ -822,6 +822,7 @@ export class Coordinator {
       operation: j.operation,
       boundAccountId: j.boundAccountId,
       attachments: this.attachmentNeeds(j.referenceIds),
+      execPref: j.execPref,
       continues: !!j.conversationId,
       extendSource: j.operation === "extend" && j.site !== "vibes" ? this.extendSourcePath(j.sourceAssetId) : undefined,
     }));
@@ -851,6 +852,16 @@ export class Coordinator {
       if (note ? j.errorMessage !== note : !!j.errorMessage && ROTATION_NOTES.has(j.errorMessage)) this.emitJob(this.repo.updateJob(j.id, { errorClass: note ? null : j.errorClass, errorMessage: note }, now));
     }
     for (const a of assignments) this.startRun(a.jobId, a.accountId, false, a.path);
+    // A job that demanded the direct channel fails explicitly when the channel is gone app-wide (switched off in
+    // Settings after it was queued, or a build without one): the reason goes on the record and the job is never
+    // quietly rerouted to the web page. A channel that is merely unhealthy (down/degraded) is different — the job
+    // keeps waiting for HTTP only, like an account set to HTTP mode (R91), and its view says what it waits for.
+    if (!httpBuild || !s.bridgeHttpEnabled) {
+      for (const j of queuedRows) {
+        if (j.execPref !== "http" || assigned.has(j.id) || this.running.has(j.id)) continue;
+        this.setJob(j, "failed", { errorClass: "HTTP_CONNECT_FAILED", errorMessage: "Đã yêu cầu kênh trực tiếp (HTTP) nhưng kênh đã tắt — lượt dừng tại đây, không chuyển sang giao diện Muse" });
+      }
+    }
   }
 
   /** AC-ROT-01/02 — what “Tự động” work an account takes: all of it unless it belongs to an employee. */
@@ -1818,6 +1829,8 @@ export class Coordinator {
     referenceIds: string[];
     /** Optional caller-set video length (API `duration_seconds`); rendered into the sent message. */
     durationSeconds?: number | null;
+    /** Optional caller-demanded path (API `execution_path`); the job is never sent on the other path. */
+    execPref?: ExecMode | null;
     accountPref: string;
     repeat: number;
     clientRequestId: string;
@@ -1857,6 +1870,20 @@ export class Coordinator {
     if (!caps[capKey(input.kind, input.mode, site)]) {
       throw new CommandError(site === "vibes" ? "Vibes chưa được kiểm trên phiên bản này" : "Chưa hỗ trợ trên phiên bản Muse hiện tại", "capability");
     }
+    // A demanded path (API `execution_path`) is checked structurally here, before anything is queued: when the
+    // demanded path cannot take this job at all — no direct channel in this build, the channel switched off in
+    // Settings, or the path's capability table refuses the job's needs — the caller gets a refusal now instead of
+    // a job that waits forever or, worse, is silently sent on the other path.
+    if (input.execPref) {
+      const needs = jobNeeds({ kind: input.kind, mode: input.mode, site, attachments: this.attachmentNeeds(refIds) });
+      if (input.execPref === "http") {
+        if (!this.d.channelFor) throw new CommandError("Bản Muse4AI này không có kênh trực tiếp (HTTP) — bỏ `execution_path` \"http\" hoặc để \"auto\"", "capability");
+        if (!this.settings().bridgeHttpEnabled) throw new CommandError("Kênh trực tiếp (HTTP) đang tắt trong Cài đặt — bật lại hoặc bỏ `execution_path` \"http\"", "capability");
+        if (!pathSupports("http", needs)) throw new CommandError("Kênh trực tiếp (HTTP) không chạy được lượt này (kiểu tạo hoặc tệp đính kèm chưa hỗ trợ) — bỏ `execution_path` hoặc để \"auto\"", "capability");
+      } else if (!pathSupports("ui", needs)) {
+        throw new CommandError("Giao diện Muse (UI) không chạy được lượt này — bỏ `execution_path` hoặc để \"auto\"", "capability");
+      }
+    }
     const ids = this.repo.tx(() =>
       Array.from({ length: input.repeat }, () =>
         this.repo.insertJob({
@@ -1866,6 +1893,7 @@ export class Coordinator {
           prompt: p.value,
           referenceIds: refIds,
           durationSeconds: input.durationSeconds ?? null,
+          execPref: input.execPref ?? null,
           accountPref: input.accountPref,
           state: "queued",
           priority: input.api ? PRIORITY_BATCH : PRIORITY_STANDALONE,

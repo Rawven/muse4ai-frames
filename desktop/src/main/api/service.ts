@@ -245,6 +245,7 @@ export class ApiService {
         prompt: n.prompt,
         referenceIds: refIds,
         durationSeconds: n.duration_seconds ?? null,
+        execPref: n.execution_path === "http" || n.execution_path === "ui" ? n.execution_path : null,
         accountPref,
         repeat: n.repeat,
         clientRequestId: crid,

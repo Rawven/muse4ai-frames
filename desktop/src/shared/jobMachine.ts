@@ -80,7 +80,9 @@ export function allowedActions(state: JobState, ctx: { errorClass?: ErrorClass |
 }
 
 const TRANSITIONS: Record<JobState, JobState[]> = {
-  queued: ["preparing", "held", "cancelled", "queued"],
+  // queued → failed: a job whose demanded execution path (API `execution_path`) disappears app-wide before any
+  // send fails from the queue with the reason recorded — it is never rerouted to the other path unsent.
+  queued: ["preparing", "held", "cancelled", "queued", "failed"],
   held: ["queued", "cancelled"],
   preparing: ["submitting", "retry_wait", "queued", "held", "cancelled", "failed"],
   submitting: ["submitted", "retry_wait", "needs_review", "failed", "queued"],

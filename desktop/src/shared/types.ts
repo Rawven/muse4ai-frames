@@ -296,6 +296,12 @@ export interface Job {
   referenceIds: string[];
   /** Caller-set video length in seconds (API `duration_seconds`); null = not requested. Rendered into the sent message — Muse has no structured duration input on either path. */
   durationSeconds: number | null;
+  /**
+   * Caller-demanded execution path (API `execution_path`): "http" = the direct channel only, "ui" = the Muse web
+   * page only; the job is never silently sent on the other path. Null = not demanded — the account's own mode
+   * decides, exactly as before. Distinct from `execPath`, the path a send actually used.
+   */
+  execPref: ExecMode | null;
   accountPref: string;
   accountId: string | null;
   state: JobState;

@@ -23,6 +23,11 @@ export interface SchedJob {
   boundAccountId?: string | null;
   /** Build 2.0 — attachments (kind + bytes) decide which path may carry the job (§4.2). */
   attachments?: AttachmentNeed[];
+  /**
+   * Caller-demanded path (API `execution_path`): replaces the account's own mode for this job in `choosePath`,
+   * so a demanded "http" job is never assigned to the UI path (nor the reverse). Absent/null = account mode.
+   */
+  execPref?: ExecMode | null;
   continues?: boolean;
   /** Extend steps: the path that made the source video (pathCapability `extendSource`). */
   extendSource?: ExecPath;
@@ -175,7 +180,7 @@ export function schedule(input: SchedInput): Assignment[] {
       }
       const extraPage = acc.ui >= 1;
       const uiSlotFree = acc.vib === 0 && acc.ui < acc.uiMax && pages < pagesCap && (!extraPage || memOk) && !acc.mainPageBusy;
-      const path = choosePath({ mode: acc.mode, httpUsable: !!acc.httpUsable, uiSlotFree, needs, uiDisabled: disabled.has(job.kind), caps: input.pathCaps });
+      const path = choosePath({ mode: job.execPref ?? acc.mode, httpUsable: !!acc.httpUsable, uiSlotFree, needs, uiDisabled: disabled.has(job.kind), caps: input.pathCaps });
       if (path) withPath.push({ acc, path });
     }
     if (withPath.length === 0) continue; // job waits; other jobs may still run (no global slot held)

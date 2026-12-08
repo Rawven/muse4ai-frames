@@ -6,7 +6,7 @@ import path from "node:path";
 export type SqliteModule = typeof import("node:sqlite");
 export type Database = import("node:sqlite").DatabaseSync;
 
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 /** WAL + synchronous=NORMAL: a committed write survives the app process being killed (AC-JOB-04). */
 export const CONNECTION_PRAGMAS = "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=OFF; PRAGMA busy_timeout=5000;";
@@ -255,6 +255,11 @@ CREATE INDEX employee_task_events_task ON employee_task_events(task_seq, id);
   // holds the two frames in role order); only the optional caller-set video length is new stored state.
   9: `
 ALTER TABLE jobs ADD COLUMN duration_s INTEGER;
+`,
+  // Caller-demanded execution path (API `execution_path`): 'http' | 'ui'; NULL = not demanded (the account's own
+  // mode decides). The path actually used stays in exec_path — the demand and the fact are separate records.
+  10: `
+ALTER TABLE jobs ADD COLUMN exec_pref TEXT;
 `,
 };
 

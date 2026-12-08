@@ -334,6 +334,7 @@ export class McpHandler {
           body.last_frame_id = a.last_frame_id;
         }
         if (a.duration_seconds !== undefined) body.duration_seconds = a.duration_seconds;
+        if (a.execution_path !== undefined) body.execution_path = a.execution_path;
         if (a.repeat !== undefined) body.repeat = a.repeat;
         if (a.account !== undefined) body.account = a.account;
         if (a.site !== undefined) body.site = a.site;

@@ -29,6 +29,10 @@ Muse videos are short clips (about 8–10 seconds, 1280×720). For a longer piec
 - Several references together: `reference_ids` (one MP4 at most).
 - Video editing uses `kind: "video"` with an MP4 reference and an editing prompt; it can take up to 25 minutes.
 
+## Choosing the execution path
+
+Every generation is sent one of two ways: the direct channel (`http`) or the Muse web page (`ui`). By default the account's own setting decides. Pass `execution_path: "http"` or `"ui"` to `muse_generate` (or `POST /v1/jobs`) to pin a job to one path: it is never silently sent on the other. A demanded path that cannot take the job at all is refused at creation (`capability_unavailable`); if the direct channel is switched off in the app while a demanded-`http` job waits, the job fails with the reason on its record instead of falling back to the page. Prefer `"http"` when a job must not park in `needs_review` (a page-path outcome); the job view reports both the demand (`execution_path`) and the path actually used (`path`).
+
 ## First/last-frame video (start/end frame transition)
 
 To make a video that starts on one exact picture and ends on another, upload both pictures with `POST /v1/references` and pass them to `muse_generate` as `first_frame_id` and `last_frame_id` (both, `kind: "video"`, and no other reference field). The job's `mode` becomes `frames`: the two frames keep their roles end to end and Muse is directed to start exactly on the first and end exactly on the last, interpolating between them. Never pass the two frames through `reference_ids` for this — as a reference group they carry no roles and the closing frame is not landed on. Add `duration_seconds` (2–40) to state the wanted length; it is written into the message to Muse, which still decides the final length.

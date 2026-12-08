@@ -86,6 +86,8 @@ export interface ApiJob {
   outputs: ApiOutput[];
   /** Build 2.0 R109 — the path the send used (http/ui), null before it was sent or for Vibes. */
   path: "http" | "ui" | null;
+  /** The path the caller demanded at creation (API `execution_path`): "http"/"ui" pin the job to that path only; "auto" = no demand, the account's mode decides. */
+  execution_path: "auto" | "http" | "ui";
   /** Build 2.0 — app handle of the Muse conversation (chat turns; Muse videos via their output). */
   conversation_id: string | null;
   /** Build 2.0 R83 — chat only: Muse's answer verbatim (≤ 1 MiB; the full text is an output .md when cut). */
@@ -133,6 +135,7 @@ export function toApiJob(
     step: j.stepIndex,
     outputs: assets.map((a) => toApiOutput(a, link, conversationOf)),
     path: j.site === "muse" ? (j.execPath ?? null) : null,
+    execution_path: j.execPref ?? "auto",
     conversation_id: j.conversationId ?? assets.map((a) => (a.site === "muse" && a.kind === "video" ? conversationOf(a) : null)).find((c) => !!c) ?? null,
     result: j.kind === "chat" && j.state === "completed" ? { text: j.resultText ?? "", text_truncated: !!j.resultTextTruncated } : null,
     warnings: j.outputsTruncated ? ["outputs_truncated"] : [],

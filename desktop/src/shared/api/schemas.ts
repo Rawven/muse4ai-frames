@@ -21,6 +21,12 @@ export const createJobSchema = z
     last_frame_id: z.string().min(1).max(100).optional(),
     /** Optional video length in seconds; rendered into the message Muse receives (no structured duration input exists). */
     duration_seconds: z.number().int().min(DURATION_MIN_S).max(DURATION_MAX_S).optional(),
+    /**
+     * Optional execution-path demand: "http" = the direct channel only, "ui" = the Muse web page only — the job
+     * is never silently sent on the other path (it fails with the reason recorded when the demanded path cannot
+     * take it). Absent or "auto" = the account's own mode decides, exactly as before.
+     */
+    execution_path: z.enum(["auto", "http", "ui"]).optional(),
     repeat: z.number().int().optional(),
     account: z.string().min(1).max(100).optional(),
     site: z.enum(["muse", "vibes"]).optional(),
@@ -64,6 +70,8 @@ export interface NormalisedCreate {
   last_frame_id?: string;
   /** Present only when the caller sent it, so fingerprints of requests without it stay as before (R27). */
   duration_seconds?: number;
+  /** Present only when the caller sent it, so fingerprints of requests without it stay as before (R27). */
+  execution_path?: "auto" | "http" | "ui";
   repeat: number;
   account: string;
   /** Present only for Vibes, so the fingerprint of a Muse request is the same as before rev 6 (R27). */
@@ -95,6 +103,7 @@ export function normaliseCreate(b: CreateJobBody): NormalisedCreate {
       first_frame_id: b.first_frame_id,
       last_frame_id: b.last_frame_id,
       ...(b.duration_seconds !== undefined ? { duration_seconds: b.duration_seconds } : {}),
+      ...(b.execution_path !== undefined ? { execution_path: b.execution_path } : {}),
       repeat,
       account: (b.account ?? "auto").trim() || "auto",
     };
@@ -120,6 +129,7 @@ export function normaliseCreate(b: CreateJobBody): NormalisedCreate {
     // Only when the caller sent the array, so a single-reference request keeps the fingerprint it had before (R27).
     ...(b.reference_ids ? { reference_ids: ids } : {}),
     ...(b.duration_seconds !== undefined ? { duration_seconds: b.duration_seconds } : {}),
+    ...(b.execution_path !== undefined ? { execution_path: b.execution_path } : {}),
     repeat,
     account: (b.account ?? "auto").trim() || "auto",
     ...(b.site === "vibes" ? { site: "vibes" as const } : {}),
@@ -237,6 +247,7 @@ export const mcpGenerateSchema = z
     first_frame_id: z.string().min(1).max(100).optional(),
     last_frame_id: z.string().min(1).max(100).optional(),
     duration_seconds: z.number().int().min(DURATION_MIN_S).max(DURATION_MAX_S).optional(),
+    execution_path: z.enum(["auto", "http", "ui"]).optional(),
     repeat: z.number().int().optional(),
     account: z.string().min(1).max(100).optional(),
     site: z.enum(["muse", "vibes"]).optional(),
