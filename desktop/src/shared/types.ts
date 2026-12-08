@@ -127,6 +127,20 @@ export interface ExtendChain {
   rootAssetId: string;
   mode: ExtendMode;
   directive: string | null;
+  /**
+   * Caller-named characters (API `characters` on extend); null = none named. Every step job copies the table
+   * and the step message names each character's rule — words only, because an extend send carries no
+   * attachments (a pictured character's rule is stated, the picture itself cannot ride).
+   */
+  characters: JobCharacter[] | null;
+  /** Caller-set POV discipline (API `pov_lock` on extend): every step message carries the POV paragraph. */
+  povLock: boolean;
+  /**
+   * Caller-demanded execution path (API `execution_path` on extend). A step runs on the path that made its
+   * source, so the demand is a guard, not a steering wheel: creation refuses a demand the pinned path cannot
+   * meet instead of silently sending on the other path. Null = not demanded.
+   */
+  execPref: ExecMode | null;
   plan: ChainPlan;
   maxSteps: number;
   stepsDone: number;

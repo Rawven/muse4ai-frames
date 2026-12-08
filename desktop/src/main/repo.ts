@@ -17,6 +17,7 @@ import type {
   ExtendChain,
   ExtendMode,
   Job,
+  JobCharacter,
   JobFilter,
   JobOperation,
   JobState,
@@ -217,6 +218,9 @@ const CHAIN_COLS: Record<string, string> = {
   maxSteps: "max_steps",
   accountId: "account_id",
   updatedAt: "updated_at",
+  characters: "characters",
+  povLock: "pov_lock",
+  execPref: "exec_pref",
 };
 
 /** Asset rows with their remote source state (R45); the remote ids are not selected. */
@@ -1158,6 +1162,9 @@ export class Repo {
     rootAssetId: String(r.root_asset_id),
     mode: r.mode as ExtendMode,
     directive: (r.directive as string) ?? null,
+    characters: r.characters ? (J(r.characters, null) as JobCharacter[] | null) : null,
+    povLock: r.pov_lock === 1 || r.pov_lock === true,
+    execPref: (r.exec_pref as ExecMode | null) ?? null,
     plan: J(r.plan, { type: "steps", value: 1 }) as ChainPlan,
     maxSteps: Number(r.max_steps),
     stepsDone: Number(r.steps_done),
@@ -1183,6 +1190,9 @@ export class Repo {
     rootAssetId: string;
     mode: ExtendMode;
     directive: string | null;
+    characters?: JobCharacter[] | null;
+    povLock?: boolean;
+    execPref?: ExecMode | null;
     plan: ChainPlan;
     maxSteps: number;
     priority: number;
@@ -1194,10 +1204,10 @@ export class Repo {
     const id = randomUUID();
     this.db
       .prepare(
-        `INSERT INTO extend_chains(id,account_id,root_asset_id,mode,directive,plan,max_steps,steps_done,status,priority,api_key_id,client_request_id,api_fingerprint,created_at,updated_at,rev,site)
-         VALUES(?,?,?,?,?,?,?,0,'running',?,?,?,?,?,?,?,?)`,
+        `INSERT INTO extend_chains(id,account_id,root_asset_id,mode,directive,plan,max_steps,steps_done,status,priority,api_key_id,client_request_id,api_fingerprint,created_at,updated_at,rev,site,characters,pov_lock,exec_pref)
+         VALUES(?,?,?,?,?,?,?,0,'running',?,?,?,?,?,?,?,?,?,?,?)`,
       )
-      .run(id, c.accountId, c.rootAssetId, c.mode, c.directive, JSON.stringify(c.plan), c.maxSteps, c.priority, c.apiKeyId, c.clientRequestId, c.apiFingerprint, c.now, c.now, this.nextRev(), c.site ?? "vibes");
+      .run(id, c.accountId, c.rootAssetId, c.mode, c.directive, JSON.stringify(c.plan), c.maxSteps, c.priority, c.apiKeyId, c.clientRequestId, c.apiFingerprint, c.now, c.now, this.nextRev(), c.site ?? "vibes", c.characters?.length ? JSON.stringify(c.characters) : null, c.povLock ? 1 : null, c.execPref ?? null);
     return this.getChain(id)!;
   }
   getChain(id: string): ChainRow | null {

@@ -6,7 +6,7 @@ import path from "node:path";
 export type SqliteModule = typeof import("node:sqlite");
 export type Database = import("node:sqlite").DatabaseSync;
 
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 
 /** WAL + synchronous=NORMAL: a committed write survives the app process being killed (AC-JOB-04). */
 export const CONNECTION_PRAGMAS = "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=OFF; PRAGMA busy_timeout=5000;";
@@ -272,6 +272,14 @@ ALTER TABLE jobs ADD COLUMN aspect_ratio TEXT;
   12: `
 ALTER TABLE jobs ADD COLUMN characters TEXT;
 ALTER TABLE jobs ADD COLUMN pov_lock INTEGER;
+`,
+  // A chain carries the caller's standing cast/POV/path demands (API `characters` / `pov_lock` /
+  // `execution_path` on extend): step jobs copy them at creation and the step message renders them.
+  // NULL/0 = never set, so pre-field chains read exactly as before.
+  13: `
+ALTER TABLE extend_chains ADD COLUMN characters TEXT;
+ALTER TABLE extend_chains ADD COLUMN pov_lock INTEGER;
+ALTER TABLE extend_chains ADD COLUMN exec_pref TEXT;
 `,
 };
 

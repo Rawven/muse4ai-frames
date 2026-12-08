@@ -1428,6 +1428,9 @@ export class Coordinator {
       stepIndex,
       extendMode: chain.mode,
       directive: chain.directive,
+      characters: chain.characters,
+      povLock: chain.povLock,
+      execPref: chain.execPref,
       now: this.now(),
     });
   }
@@ -1547,6 +1550,9 @@ export class Coordinator {
     assetId: string;
     mode: ExtendMode;
     directive?: string | null;
+    characters?: JobCharacter[] | null;
+    povLock?: boolean;
+    execPref?: ExecMode | null;
     plan: ChainPlan;
     clientRequestId: string;
     api?: { keyId: string; fingerprint: string };
@@ -1555,6 +1561,23 @@ export class Coordinator {
     if (existing) return { chain: this.chainView(existing), jobIds: this.repo.jobsForChain(existing.id).map((j) => j.id), replayed: true };
     const asset = this.repo.getAsset(input.assetId);
     if (!asset) throw new CommandError("Không còn tác phẩm này", "not_found");
+    // The standing cast/POV/path demands are a Muse-chain feature (the step message renders them); a Vibes
+    // chain has no such template, so the fields are refused there instead of being silently dropped.
+    const characters = input.characters?.length ? input.characters : null;
+    const povLock = !!input.povLock;
+    const execPref = input.execPref ?? null;
+    if ((characters || povLock || execPref) && asset.site !== "muse") throw new CommandError("Bảng nhân vật, khoá POV và đường chạy ép chỉ áp dụng cho chuỗi Muse", "capability");
+    // Character pictures are named by words in the step message (an extend send carries no attachments), but a
+    // named picture must still exist and be an image, exactly like a generate job's character table.
+    const charRefSeen: string[] = [];
+    for (const c of characters ?? []) {
+      if (!c.referenceId) continue;
+      const ref = this.repo.getRef(c.referenceId);
+      if (!ref) throw new CommandError("Ảnh tham chiếu không còn");
+      if (!ref.mime.startsWith("image/")) throw new CommandError("Ảnh nhân vật phải là ảnh, không phải video");
+      if (charRefSeen.includes(c.referenceId)) throw new CommandError("Một ảnh không đóng hai vai trong cùng một lượt");
+      charRefSeen.push(c.referenceId);
+    }
     if (asset.site === "vibes" && !this.d.vibesFor) throw new CommandError("Vibes đã được bỏ khỏi Muse4AI", "not_extendable");
     const owner = asset.sourceOwnerId ? this.repo.getAccount(asset.sourceOwnerId) : null;
     const info = asset.site === "muse" ? museExtendEligibility(asset, owner, !!this.verified()["muse.video.extend"]) : extendEligibility(asset, owner, !!this.verified()["vibes.video.extend"], formatTime);
@@ -1571,6 +1594,9 @@ export class Coordinator {
       // Each step runs on the path that made the video (pathCapability extendSource): refuse now rather than queue a
       // chain the owner account's mode can never run.
       const via = museSource.conversation.startsWith(GW_CONV_PREFIX) ? "http" : "ui";
+      // A demanded path (API `execution_path` on extend) is a guard, not a steering wheel: the step is pinned to
+      // the source's path, so a demand for the other path is refused at creation — never silently sent elsewhere.
+      if (execPref && execPref !== via) throw new CommandError(`Bước kéo dài bị khoá theo đường đã tạo video nguồn (${via}) — không thể ép chạy đường ${execPref}`, "capability");
       const httpOn = this.extendHttpOn();
       const why = museExtendPathReason(via, httpOn ? owner.execMode : "ui", httpOn);
       if (why) throw new CommandError(why, "capability");
@@ -1588,6 +1614,9 @@ export class Coordinator {
         rootAssetId: asset.id,
         mode: input.mode,
         directive,
+        characters,
+        povLock,
+        execPref,
         plan: input.plan,
         maxSteps,
         priority: input.api ? PRIORITY_BATCH : PRIORITY_STANDALONE,
