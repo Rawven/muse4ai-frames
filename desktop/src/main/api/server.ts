@@ -92,6 +92,9 @@ const ROUTES: Route[] = [
   { template: "/v1/health", methods: ["GET", "HEAD"], auth: "none", match: /^\/v1\/health$/ },
   { template: "/v1/openapi.json", methods: ["GET"], auth: "none", match: /^\/v1\/openapi\.json$/ },
   { template: "/v1/status", methods: ["GET"], auth: "key", match: /^\/v1\/status$/ },
+  // Round 7 — the rolling video-quota ledger: read the estimates, or write a manual record/correction.
+  { template: "/v1/quota", methods: ["GET"], auth: "key", match: /^\/v1\/quota$/ },
+  { template: "/v1/quota/adjust", methods: ["POST"], auth: "key", match: /^\/v1\/quota\/adjust$/ },
   { template: "/v1/jobs", methods: ["GET", "POST"], auth: "key", match: /^\/v1\/jobs$/ },
   { template: "/v1/jobs/{id}", methods: ["GET"], auth: "key", match: /^\/v1\/jobs\/([^/]+)$/ },
   { template: "/v1/jobs/{id}/cancel", methods: ["POST"], auth: "key", match: /^\/v1\/jobs\/([^/]+)\/cancel$/ },
@@ -334,6 +337,14 @@ export class ApiServer {
       case "/v1/status":
         this.take(key!, "read");
         return this.json(res, 200, this.d.service.status(key!));
+      case "/v1/quota":
+        this.take(key!, "read");
+        return this.json(res, 200, this.d.service.quota(key!));
+      case "/v1/quota/adjust": {
+        this.take(key!, "create");
+        const body = await this.readJson(req);
+        return this.json(res, 200, this.d.service.adjustQuota(key!, body));
+      }
       case "/v1/jobs":
         if (method === "POST") {
           this.take(key!, "create");

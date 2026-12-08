@@ -84,3 +84,13 @@ export const QUOTA_COUNT_READ_GAP_MS = 10 * 60_000;
 export const QUOTA_STALE_MS = 6 * 60 * 60_000; // R70
 export const QUOTA_BACKOFF_MS = [10 * 60_000, 30 * 60_000] as const; // R71: after the 1st / 2nd+ failed read
 export const QUOTA_AUTO_READS_MAX = 2; // R71: concurrent automatic reads app-wide
+
+/**
+ * Round 7 — the rolling video-quota ledger. The limit that actually stops a `tool_route: "builtin"` job is the
+ * Muse session's own built-in video tool, which enforces a sliding-window allowance the bridge cannot read —
+ * so the app keeps its own per-account ledger of produced videos over a rolling 24 h window and estimates what
+ * is left. The default budget is the user's own estimate (~100 videos per account per day); a per-account
+ * override lives in the ledger's state row (set through POST /v1/quota/adjust / muse_quota).
+ */
+export const VIDEO_QUOTA_WINDOW_MS = 24 * 60 * 60_000;
+export const VIDEO_QUOTA_DEFAULT_BUDGET = 100;

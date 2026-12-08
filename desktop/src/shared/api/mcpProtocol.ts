@@ -87,7 +87,7 @@ export const TOOLS: ToolDef[] = [
     name: "muse_status",
     title: "Muse4AI status",
     description:
-      "Read Muse4AI's current state: which generation kinds are enabled (image from text, image edit, video from text, video from image), how many Muse accounts are ready/busy/need the user, each account's Muse quota as Muse shows it (weekly % used and reset day, additional tokens left — not exact token counts; the app reads it between jobs, calling this never triggers a read), and this API key's unfinished jobs and limits. Call this first if a generation fails with capability_unavailable, and before a large batch: accounts with tier exhausted are waiting, and \"auto\" already prefers accounts with quota left. Each account also shows how it sends now (execution: mode auto/http/ui, active_path, http_state, running counts and limits) and bridge shows whether the direct channel is on.",
+      "Read Muse4AI's current state: which generation kinds are enabled (image from text, image edit, video from text, video from image), how many Muse accounts are ready/busy/need the user, each account's Muse quota as Muse shows it (weekly % used and reset day, additional tokens left — not exact token counts; the app reads it between jobs, calling this never triggers a read), and this API key's unfinished jobs and limits. Call this first if a generation fails with capability_unavailable, and before a large batch: accounts with tier exhausted are waiting, and \"auto\" already prefers accounts with quota left. Each account also shows how it sends now (execution: mode auto/http/ui, active_path, http_state, running counts and limits), a video_quota estimate (the app's own rolling 24 h ledger of produced videos per account — the Muse session's built-in video window, a different limit from the bridge quota; see muse_quota), and bridge shows whether the direct channel is on.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     outputSchema: { type: "object" },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -302,6 +302,37 @@ export const TOOLS: ToolDef[] = [
     inputSchema: { type: "object", properties: { asset_id: { type: "string", description: "outputs[].asset_id of one of your jobs or extend steps." } }, required: ["asset_id"], additionalProperties: false },
     outputSchema: { type: "object", properties: { asset_id: { type: "string" }, job_id: { type: "string" }, trashed: { type: "boolean" }, already_trashed: { type: "boolean" } } },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    write: true,
+  },
+  {
+    // Round 7 — appended last so the established tool indices (guide FACTS.mcpTools) do not shift.
+    name: "muse_quota",
+    title: "Video quota ledger (rolling 24 h estimate + manual records)",
+    description:
+      "The app's rolling 24 h video-quota ledger: per account, how many Muse videos were produced inside the window, the budget (default 100 per account per 24 h), the estimated remaining, when the next slot frees (next_free_at) and any QUOTA_LIMIT calibration (exhausted_until — a real limit reply zeroes the estimate until its reset time). This tracks the Muse session's own built-in video-tool window, which no quota read can see; it is an estimate for planning, never a gate. Call with no arguments to read every account's estimate (muse_status shows the same numbers). To correct the ledger pass account (alias) plus any of: record {count?, at?, note?} (videos produced outside this app), set_used (make the window's used count exactly this), budget (per-account budget; null = default), exhausted_until (ISO time or epoch ms; null clears). Writes need the generate scope and are stored as ledger rows naming your key.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string", description: "Account alias. Required when writing; omit for a read of every account." },
+        record: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            count: { type: "integer", minimum: 1, maximum: 1000, description: "Videos to add to the window (default 1)." },
+            at: { type: "integer", description: "When they were produced, epoch ms (default now)." },
+            note: { type: "string", description: "Why this record exists (stored on the ledger row)." },
+          },
+          description: "Manually record videos produced outside this app.",
+        },
+        set_used: { type: "integer", minimum: 0, description: "Set the window's used count to exactly this (a baseline correction)." },
+        budget: { type: ["integer", "null"], minimum: 1, description: "Per-account videos per 24 h; null resets to the default (100)." },
+        exhausted_until: { type: ["string", "number", "null"], description: "Mark the window exhausted until this time (ISO-8601 or epoch ms); null clears the mark." },
+        note: { type: "string", description: "Note stored on the correction row(s)." },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: { type: "object" },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     write: true,
   },
 ];

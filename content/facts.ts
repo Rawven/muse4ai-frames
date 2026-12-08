@@ -36,6 +36,7 @@ export const FACTS = {
     "muse_extend_video",
     "muse_get_extend",
     "muse_delete_output",
+    "muse_quota",
   ] as const,
   /** First version whose API can move an output to the trash (`muse_delete_output`, DELETE /v1/assets/{id}) — Build 4.1. */
   deleteOutputSince: "2.1.0-beta.2",

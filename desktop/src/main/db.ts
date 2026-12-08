@@ -6,7 +6,7 @@ import path from "node:path";
 export type SqliteModule = typeof import("node:sqlite");
 export type Database = import("node:sqlite").DatabaseSync;
 
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 /** WAL + synchronous=NORMAL: a committed write survives the app process being killed (AC-JOB-04). */
 export const CONNECTION_PRAGMAS = "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=OFF; PRAGMA busy_timeout=5000;";
@@ -288,6 +288,18 @@ ALTER TABLE extend_chains ADD COLUMN exec_pref TEXT;
 ALTER TABLE jobs ADD COLUMN error_details TEXT;
 ALTER TABLE jobs ADD COLUMN tool_route TEXT;
 ALTER TABLE extend_chains ADD COLUMN tool_route TEXT;
+`,
+  // Round 7 (rolling video-quota ledger): one row per counted consumption (a completed Muse video job, a
+  // caller's manual record, a baseline correction as a signed delta) plus one state row per account (budget
+  // override, QUOTA_LIMIT calibration). New tables only; nothing existing is touched, and an account with no
+  // rows reads as a fresh ledger (default budget, nothing used, no calibration).
+  15: `
+CREATE TABLE IF NOT EXISTS video_quota_events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, account_id TEXT NOT NULL, at INTEGER NOT NULL,
+  delta INTEGER NOT NULL, source TEXT NOT NULL, job_id TEXT, note TEXT, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS video_quota_events_account ON video_quota_events(account_id, at);
+CREATE TABLE IF NOT EXISTS video_quota_state(
+  account_id TEXT PRIMARY KEY, budget INTEGER, exhausted_until INTEGER, updated_at INTEGER NOT NULL);
 `,
 };
 

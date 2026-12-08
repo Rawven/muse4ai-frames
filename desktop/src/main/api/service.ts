@@ -18,7 +18,9 @@ import { apiStatus, chainSettled, isSettled, statesFor, toApiChain, toApiJob, to
 import { MUSE_EXTEND_MAX_STEPS, museExtendEligibility } from "../../shared/museExtend";
 import { ApiError } from "../../shared/api/problem";
 import { scopeAllows, scopeRefusal } from "../../shared/api/scope";
-import { chatCreateSchema, createJobSchema, extendSchema, normaliseChat, normaliseCreate, normaliseExtend, parseOrThrow, type NormalisedExtend, type ReviewResolution } from "../../shared/api/schemas";
+import { chatCreateSchema, createJobSchema, extendSchema, normaliseChat, normaliseCreate, normaliseExtend, parseOrThrow, quotaAdjustSchema, type NormalisedExtend, type ReviewResolution } from "../../shared/api/schemas";
+import { VIDEO_QUOTA_DEFAULT_BUDGET, VIDEO_QUOTA_WINDOW_MS } from "../../shared/constants";
+import type { VideoQuotaEstimate } from "../../shared/videoQuota";
 import { CHAT_ATTACH_MAX, CHAT_PROMPT_MAX, claimsDocument, extOf } from "../../shared/chat";
 import type { AccountExecution } from "../../shared/execution";
 import { capKey } from "../../shared/scheduler";
@@ -45,7 +47,20 @@ const iso = (t: number | null | undefined) => (typeof t === "number" && t > 0 ? 
  * R76 — one account as an agent sees it: the alias it can pass as `account`, its group, and the stored Usage snapshot
  * (as Muse shows it; never a read, never identity/proxy/raw errors).
  */
-export function accountItem(a: Account, now: number, exec?: AccountExecution | null) {
+/** Round 7 — one account's rolling video-quota ledger estimate, as agents read it (an estimate, never a gate). */
+export function videoQuotaItem(vq: VideoQuotaEstimate) {
+  return {
+    used: vq.used,
+    budget: vq.budget,
+    remaining: vq.remaining,
+    next_free_at: iso(vq.nextFreeAt),
+    exhausted_until: iso(vq.exhaustedUntil),
+    window_hours: VIDEO_QUOTA_WINDOW_MS / 3_600_000,
+    source: "ledger_estimate" as const,
+  };
+}
+
+export function accountItem(a: Account, now: number, exec?: AccountExecution | null, vq?: VideoQuotaEstimate | null) {
   const v = quotaView(a.quota, now);
   const q = v.known ? a.quota! : null;
   const add = q?.additional ?? null;
@@ -53,6 +68,8 @@ export function accountItem(a: Account, now: number, exec?: AccountExecution | n
     alias: a.alias,
     group: ACCOUNT_GROUP[a.state],
     waiting_until: a.state === "limit_reached" || a.state === "cooling_down" ? iso(a.stateUntil) : null,
+    // Round 7 — the ledger's estimate of the session-side built-in video window (see videoQuotaItem).
+    ...(vq ? { video_quota: videoQuotaItem(vq) } : {}),
     // Confirmed quota exhaustion, as a machine-readable fact of its own (group "waiting" is shared with a plain
     // cooldown): true while the account is blocked by a limit, with the source that confirmed it — "muse" (Muse
     // reported the limit in a session reply) or "usage" (the stored Usage snapshot shows nothing left).
@@ -178,11 +195,12 @@ export class ApiService {
     for (const a of accounts) vibes[VIBES_GROUP[vibesStatus(a.vibes)]]++;
     const execs = this.d.coord.executionViews();
     const br = this.d.coord.engineStatus().bridge;
+    const now = this.d.now();
     return {
       service: BRAND.id,
       version: this.d.version,
       capabilities: Object.fromEntries((Object.keys(caps) as CapabilityKey[]).map((k) => [CAP_API_NAME[k], caps[k]])),
-      accounts: { total: accounts.length, ...groups, items: accounts.map((a) => accountItem(a, this.d.now(), execs.get(a.id) ?? null)) },
+      accounts: { total: accounts.length, ...groups, items: accounts.map((a) => accountItem(a, now, execs.get(a.id) ?? null, this.d.repo.videoQuota(a.id, now))) },
       // Build 2.0 R97/R109 — the direct channel app-wide (never tokens or Muse ids).
       bridge: { http_enabled: br?.httpEnabled ?? false, http_compat: br?.compat ?? "unknown", last_check_at: iso(br?.lastCheckAt ?? null), last_check_ok: br?.lastCheckOk ?? null },
       // R53 (7): Vibes side of the same accounts — logging in and switching Vibes happen only in the app (R26).
@@ -206,6 +224,56 @@ export class ApiService {
       // R104 — said wherever an agent reads the account list.
       notes: ["Muse4AI returns exactly what Muse returns and does not verify content.", "Jobs on one Muse account share that account's Muse memory and history; use a separate account (and turn Muse memory off yourself) to keep agents apart."],
     };
+  }
+
+  // ---------------------------------------------------------------- video quota ledger (round 7)
+  /**
+   * The rolling 24 h video-quota ledger for every account (GET /v1/quota; the same estimates ride in
+   * /v1/status per account). An estimate of the session-side built-in video window — never a gate.
+   */
+  quota(ctx: KeyCtx) {
+    this.requireScope(ctx, "read");
+    const now = this.d.now();
+    return {
+      window_hours: VIDEO_QUOTA_WINDOW_MS / 3_600_000,
+      default_budget: VIDEO_QUOTA_DEFAULT_BUDGET,
+      source: "ledger_estimate" as const,
+      accounts: this.d.repo.listAccounts().map((a) => ({ alias: a.alias, video_quota: videoQuotaItem(this.d.repo.videoQuota(a.id, now)) })),
+    };
+  }
+
+  /**
+   * A manual ledger write (POST /v1/quota/adjust, MCP `muse_quota`): record consumptions made outside
+   * this app, set the window's used count to a known baseline, change the account's budget, or set/clear
+   * the exhausted calibration. Every write lands as a ledger row carrying the caller's key name, so the
+   * correction itself stays auditable in the events table.
+   */
+  adjustQuota(ctx: KeyCtx, raw: unknown) {
+    this.requireScope(ctx, "generate");
+    const n = parseOrThrow(quotaAdjustSchema, raw);
+    const accounts = this.d.repo.listAccounts();
+    const accountId = this.resolveAccount(n.account, accounts);
+    const acc = accounts.find((a) => a.id === accountId)!;
+    const now = this.d.now();
+    const by = `api:${ctx.name}`;
+    if (n.record) {
+      this.d.repo.recordVideoQuotaEvent(accountId, { at: n.record.at ?? now, delta: n.record.count ?? 1, source: "manual", note: n.record.note ?? n.note ?? by }, now);
+    }
+    if (n.set_used !== undefined) {
+      const used = this.d.repo.videoQuota(accountId, now).used;
+      const delta = n.set_used - used;
+      if (delta !== 0) this.d.repo.recordVideoQuotaEvent(accountId, { at: now, delta, source: "adjust", note: n.note ?? by }, now);
+    }
+    if (n.budget !== undefined) this.d.repo.setVideoQuotaBudget(accountId, n.budget, now);
+    if (n.exhausted_until !== undefined) {
+      if (n.exhausted_until === null) this.d.repo.clearVideoQuotaExhausted(accountId, now);
+      else {
+        const until = typeof n.exhausted_until === "number" ? n.exhausted_until : Date.parse(n.exhausted_until);
+        if (!Number.isFinite(until) || until <= 0) throw new ApiError(400, "invalid_request", "`exhausted_until` phải là thời gian ISO-8601 hoặc epoch mili-giây", { errors: [{ path: "exhausted_until", message: "không đọc được thời gian" }] });
+        this.d.repo.markVideoQuotaExhausted(accountId, until, now);
+      }
+    }
+    return { account: acc.alias, video_quota: videoQuotaItem(this.d.repo.videoQuota(accountId, now)) };
   }
 
   // ---------------------------------------------------------------- create (R25, R27)

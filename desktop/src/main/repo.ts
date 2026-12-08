@@ -32,6 +32,8 @@ import type {
   VibesStatus,
 } from "../shared/types";
 import { EXTEND_MAX_STEPS_DEFAULT } from "../shared/vibes";
+import { VIDEO_QUOTA_WINDOW_MS } from "../shared/constants";
+import { videoQuotaEstimate, type VideoQuotaEstimate, type VideoQuotaEvent, type VideoQuotaSource, type VideoQuotaState } from "../shared/videoQuota";
 import type { Database } from "./db";
 
 type Row = Record<string, unknown>;
@@ -417,6 +419,51 @@ export class Repo {
   deleteAccount(id: string): void {
     this.db.prepare("DELETE FROM accounts WHERE id=?").run(id);
     this.db.prepare("DELETE FROM account_sites WHERE account_id=?").run(id);
+    this.db.prepare("DELETE FROM video_quota_events WHERE account_id=?").run(id);
+    this.db.prepare("DELETE FROM video_quota_state WHERE account_id=?").run(id);
+  }
+
+  // ---------- video quota ledger (round 7: rolling 24 h estimate of the session-side video window) ----------
+  /** Events inside the window ending at `now` (the estimate only ever reads those). */
+  videoQuotaEvents(accountId: string, now: number): VideoQuotaEvent[] {
+    const rows = this.db
+      .prepare("SELECT at, delta FROM video_quota_events WHERE account_id=? AND at>? AND at<=? ORDER BY at")
+      .all(accountId, now - VIDEO_QUOTA_WINDOW_MS, now) as Row[];
+    return rows.map((r) => ({ at: Number(r.at), delta: Number(r.delta) }));
+  }
+  /**
+   * Appends one consumption/correction row. A fresh production also retires a calibration whose time has
+   * already passed (the mark is spent; the estimate ignores it either way, this just keeps the row honest).
+   */
+  recordVideoQuotaEvent(accountId: string, e: { at: number; delta: number; source: VideoQuotaSource; jobId?: string | null; note?: string | null }, now: number): void {
+    this.db
+      .prepare("INSERT INTO video_quota_events(account_id,at,delta,source,job_id,note,created_at) VALUES(?,?,?,?,?,?,?)")
+      .run(accountId, e.at, e.delta, e.source, e.jobId ?? null, e.note ?? null, now);
+    this.db.prepare("UPDATE video_quota_state SET exhausted_until=NULL, updated_at=? WHERE account_id=? AND exhausted_until IS NOT NULL AND exhausted_until<=?").run(now, accountId, now);
+  }
+  videoQuotaState(accountId: string): VideoQuotaState {
+    const r = this.db.prepare("SELECT budget, exhausted_until FROM video_quota_state WHERE account_id=?").get(accountId) as Row | undefined;
+    return { budget: r ? N(r.budget) : null, exhaustedUntil: r ? N(r.exhausted_until) : null };
+  }
+  /** The account's current ledger estimate (events + state through the shared arithmetic). */
+  videoQuota(accountId: string, now: number): VideoQuotaEstimate {
+    return videoQuotaEstimate(this.videoQuotaEvents(accountId, now), this.videoQuotaState(accountId), now);
+  }
+  setVideoQuotaBudget(accountId: string, budget: number | null, now: number): void {
+    this.db
+      .prepare("INSERT INTO video_quota_state(account_id,budget,exhausted_until,updated_at) VALUES(?,?,NULL,?) ON CONFLICT(account_id) DO UPDATE SET budget=excluded.budget, updated_at=excluded.updated_at")
+      .run(accountId, budget, now);
+  }
+  /** A QUOTA_LIMIT reply calibrates the ledger: the window is exhausted until the reply's own reset time. */
+  markVideoQuotaExhausted(accountId: string, until: number, now: number): void {
+    this.db
+      .prepare("INSERT INTO video_quota_state(account_id,budget,exhausted_until,updated_at) VALUES(?,NULL,?,?) ON CONFLICT(account_id) DO UPDATE SET exhausted_until=excluded.exhausted_until, updated_at=excluded.updated_at")
+      .run(accountId, until, now);
+  }
+  clearVideoQuotaExhausted(accountId: string, now: number): void {
+    this.db
+      .prepare("INSERT INTO video_quota_state(account_id,budget,exhausted_until,updated_at) VALUES(?,NULL,NULL,?) ON CONFLICT(account_id) DO UPDATE SET exhausted_until=NULL, updated_at=excluded.updated_at")
+      .run(accountId, now);
   }
 
   // ---------- proxies ----------

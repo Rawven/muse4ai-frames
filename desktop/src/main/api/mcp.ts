@@ -45,7 +45,7 @@ function readResource(params: Record<string, unknown> | undefined): { result: Re
   return { result: { contents: [{ uri: GUIDE_RESOURCE.uri, mimeType: GUIDE_RESOURCE.mimeType, text: skillBody() }] } };
 }
 import { sniffImageMime } from "../../shared/validate";
-import { mcpApproveJobSchema, mcpCancelSchema, mcpChatSchema, mcpDeleteOutputSchema, mcpExtendSchema, mcpGenerateSchema, mcpGetExtendSchema, mcpGetJobSchema, mcpListSchema, mcpStatusSchema, parseOrThrow } from "../../shared/api/schemas";
+import { mcpApproveJobSchema, mcpCancelSchema, mcpChatSchema, mcpDeleteOutputSchema, mcpExtendSchema, mcpGenerateSchema, mcpGetExtendSchema, mcpGetJobSchema, mcpListSchema, mcpQuotaSchema, mcpStatusSchema, parseOrThrow } from "../../shared/api/schemas";
 import { MCP_INLINE_FILES_MAX, MCP_INLINE_TOTAL_MAX } from "../../shared/chat";
 import { scopeAllows, scopeRefusal } from "../../shared/api/scope";
 import { STAFF_TOOLS, type StaffToolName } from "../../shared/api/staffTools";
@@ -297,6 +297,20 @@ export class McpHandler {
         const st = s.status(ctx);
         return { text: statusText(st), data: st as unknown as Record<string, unknown>, jobs: [] };
       }
+      case "muse_quota": {
+        // Round 7 — no adjustment fields = a read of every account's estimate; any field = a ledger write.
+        const a = parseOrThrow(mcpQuotaSchema, args);
+        const writing = a.record !== undefined || a.set_used !== undefined || a.budget !== undefined || a.exhausted_until !== undefined;
+        if (!writing) {
+          const q = s.quota(ctx);
+          const lines = q.accounts.map((x) => `${x.alias}: video window ≈${x.video_quota.remaining} of ${x.video_quota.budget} left (used ${x.video_quota.used} in 24 h, ledger estimate)${x.video_quota.exhausted_until ? `; exhausted until ${x.video_quota.exhausted_until}` : ""}${x.video_quota.next_free_at ? `; next slot frees ${x.video_quota.next_free_at}` : ""}`);
+          return { text: lines.join("\n") || "No accounts.", data: q as unknown as Record<string, unknown>, jobs: [] };
+        }
+        if (!a.account) throw new ApiError(400, "invalid_request", "Thiếu `account` khi ghi sổ hạn mức video", { errors: [{ path: "account", message: "bắt buộc khi ghi" }] });
+        const r = s.adjustQuota(ctx, a);
+        const v = r.video_quota;
+        return { text: `${r.account}: ledger updated — video window ≈${v.remaining} of ${v.budget} left (used ${v.used} in 24 h, ledger estimate)${v.exhausted_until ? `; exhausted until ${v.exhausted_until}` : ""}.`, data: r as unknown as Record<string, unknown>, jobs: [] };
+      }
       case "muse_generate": {
         s.requireScope(ctx, "generate");
         const a = parseOrThrow(mcpGenerateSchema, args);
@@ -507,7 +521,8 @@ function statusText(st: ReturnType<ApiService["status"]>): string {
       const extra = q.additional_remaining_label ? `, additional ${q.additional_remaining_label}` : "";
       const wait = a.waiting_until ? `, waiting until ${a.waiting_until}` : "";
       const exhausted = a.quota_exhausted ? `, QUOTA EXHAUSTED${a.quota_source ? ` (reported by ${a.quota_source === "muse" ? "Muse in a session reply" : "the Usage snapshot"})` : ""}` : "";
-      return `${a.alias}: ${a.group}${exhausted}${wait}, ${weekly}${extra}${q.stale ? " [stale]" : ""}`;
+      const vq = a.video_quota ? `, video window ≈${a.video_quota.remaining}/${a.video_quota.budget} left (ledger est.)${a.video_quota.exhausted_until ? `, exhausted until ${a.video_quota.exhausted_until}` : ""}` : "";
+      return `${a.alias}: ${a.group}${exhausted}${wait}, ${weekly}${extra}${vq}${q.stale ? " [stale]" : ""}`;
     })
     .join("; ");
   return `Muse4AI ${st.version}. Capabilities: ${caps}. Accounts: ${st.accounts.ready} ready, ${st.accounts.busy} busy, ${st.accounts.waiting} waiting, ${st.accounts.needs_user} need the user, ${st.accounts.paused} paused.${quota ? ` Quota as Muse shows it (not exact token counts): ${quota}.` : ""} This key (${st.key.name}, ${st.key.scope}): ${st.key.unfinished_jobs} unfinished job(s).`;

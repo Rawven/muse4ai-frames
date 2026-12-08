@@ -437,3 +437,30 @@ export type ReviewResolution = "import" | "resend" | "dismiss";
 /** Build 4.1 AC-CLN-08 — `muse_delete_output`. */
 export const mcpDeleteOutputSchema = z.object({ asset_id: z.string().min(1).max(100) }).strict();
 export const mcpStatusSchema = z.object({}).strict();
+
+/**
+ * Round 7 — a manual write to the rolling video-quota ledger (REST POST /v1/quota/adjust body and the
+ * `muse_quota` tool's arguments share this shape). Every field is optional except `account`; a call may
+ * combine several corrections and applies them in the order record → set_used → budget → exhausted_until.
+ * `exhausted_until` takes an ISO-8601 string or epoch milliseconds; null clears the calibration.
+ */
+export const quotaAdjustSchema = z
+  .object({
+    account: z.string().min(1).max(100),
+    record: z
+      .object({
+        count: z.number().int().min(1).max(1000).optional(),
+        at: z.number().int().positive().optional(),
+        note: z.string().max(300).optional(),
+      })
+      .strict()
+      .optional(),
+    set_used: z.number().int().min(0).max(100_000).optional(),
+    budget: z.number().int().min(1).max(100_000).nullable().optional(),
+    exhausted_until: z.union([z.string().min(1).max(64), z.number().int().positive(), z.null()]).optional(),
+    note: z.string().max(300).optional(),
+  })
+  .strict();
+export type QuotaAdjust = z.infer<typeof quotaAdjustSchema>;
+/** `muse_quota` with no adjustment fields is a read; `account` is required only when a field is written. */
+export const mcpQuotaSchema = quotaAdjustSchema.partial({ account: true });

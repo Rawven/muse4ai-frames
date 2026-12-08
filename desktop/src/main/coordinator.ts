@@ -648,6 +648,15 @@ export class Coordinator {
     const updated = this.repo.updateJob(cur.id, { ...patch, ...extra, state: to }, this.now());
     this.emitJob(updated);
     if (cur.state !== to) {
+      // Round 7 — a Muse video job that lands has consumed one slot of the session-side rolling window:
+      // count it in the account's ledger (an estimate only; a ledger hiccup must never fail a finished job).
+      if (to === "completed" && updated.kind === "video" && updated.site === "muse" && updated.accountId) {
+        try {
+          this.repo.recordVideoQuotaEvent(updated.accountId, { at: this.now(), delta: 1, source: "job", jobId: updated.id }, this.now());
+        } catch {
+          /* the ledger is advisory */
+        }
+      }
       this.emitCounts();
       if (updated.batchId) this.onBatchJobChanged(updated.batchId);
       if (updated.chainId) this.onChainJobChanged(updated, cur.state);
@@ -1862,6 +1871,14 @@ export class Coordinator {
         // R73: remember the source, and read Usage once when this run ends to learn Muse's reset time.
         this.quotaPending.add(accountId);
         this.setAccount(accountId, { ...t, stateNote: `Muse báo hết hạn mức · đến ${formatUntil(t.stateUntil, this.now())}`, quota: { ...(acc.quota ?? { readAt: 0 }), limitFrom: "muse" } });
+        // Round 7 — calibrate the video ledger with the same signal: the window reads exhausted until the
+        // reply's own reset time when it named one, else until the account block lifts.
+        const until = details?.retryAfterAt && details.retryAfterAt > this.now() ? details.retryAfterAt : t.stateUntil;
+        try {
+          this.repo.markVideoQuotaExhausted(accountId, until, this.now());
+        } catch {
+          /* the ledger is advisory */
+        }
       } else if (cls === "UNKNOWN") {
         this.applyGenericFailure(accountId);
       } else if (cls === "UI_CHANGED") {
