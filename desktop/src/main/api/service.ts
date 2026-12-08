@@ -52,6 +52,12 @@ export function accountItem(a: Account, now: number, exec?: AccountExecution | n
     alias: a.alias,
     group: ACCOUNT_GROUP[a.state],
     waiting_until: a.state === "limit_reached" || a.state === "cooling_down" ? iso(a.stateUntil) : null,
+    // Confirmed quota exhaustion, as a machine-readable fact of its own (group "waiting" is shared with a plain
+    // cooldown): true while the account is blocked by a limit, with the source that confirmed it — "muse" (Muse
+    // reported the limit in a session reply) or "usage" (the stored Usage snapshot shows nothing left).
+    // waiting_until above is when the block lifts (Muse's reset, else the re-check time).
+    quota_exhausted: a.state === "limit_reached",
+    quota_source: a.state === "limit_reached" ? (a.quota?.limitFrom ?? null) : null,
     quota: {
       plan: q?.plan ?? null,
       weekly_used_percent: v.weeklyUsed,

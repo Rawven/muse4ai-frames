@@ -20,7 +20,7 @@ const STATUS_TEXT: Record<number, string> = {
   416: "Range not satisfiable",
   421: "Unknown Host header",
   422: "Idempotency-Key reused with different content",
-  429: "Rate limited / queue full / too many waits (see Retry-After)",
+  429: "Rate limited / queue full / too many waits / quota exhausted on every account (see Retry-After)",
   502: "The employee's Muse account refused a file call, or what was read back differs from what was written (account_unavailable)",
 };
 
@@ -262,7 +262,7 @@ export function openApiDocument(version: string, staff = true): Record<string, u
         get: {
           summary: "Capabilities, account groups and per-account Muse quota, this key's unfinished jobs and limits",
           description:
-            "Each item also has execution (mode auto/http/ui, active_path, http_state, reason, since, next_probe_at, running_http, running_ui, max_concurrent, ui_max_concurrent) and the document has bridge {http_enabled, http_compat, last_check_at, last_check_ok}. accounts.items[] lists each account by alias (the value `account` accepts in POST /v1/jobs) with its group, waiting_until and quota: plan, weekly_used_percent, weekly_resets_label/weekly_resets_at, additional_remaining_label/additional_used_percent/additional_expiry_label, observed_at, stale and tier (ok, low, additional, weekly_full, exhausted, unknown). These are the numbers Muse shows in its Usage panel as last read by the app between jobs — not exact token counts; calling this endpoint never triggers a read. \"auto\" allocation already prefers accounts with quota left and never sends to an account whose quota is known to be used up.",
+            "Each item also has execution (mode auto/http/ui, active_path, http_state, reason, since, next_probe_at, running_http, running_ui, max_concurrent, ui_max_concurrent) and the document has bridge {http_enabled, http_compat, last_check_at, last_check_ok}. accounts.items[] lists each account by alias (the value `account` accepts in POST /v1/jobs) with its group, waiting_until, quota_exhausted and quota_source, and quota: plan, weekly_used_percent, weekly_resets_label/weekly_resets_at, additional_remaining_label/additional_used_percent/additional_expiry_label, observed_at, stale and tier (ok, low, additional, weekly_full, exhausted, unknown). quota_exhausted is true while the account is blocked by a confirmed limit; quota_source says what confirmed it (muse = Muse reported the limit in a session reply, usage = the Usage snapshot shows nothing left) and waiting_until is when the block lifts (Muse's reset, else the re-check time). These are the numbers Muse shows in its Usage panel as last read by the app between jobs — not exact token counts; calling this endpoint never triggers a read. \"auto\" allocation already prefers accounts with quota left and never sends to an account whose quota is known to be used up. When every account that could take a job is quota_exhausted, POST /v1/jobs refuses the job at once with 429 code quota_exhausted (Retry-After = the earliest block lift) instead of queueing it silently.",
           responses: { "200": { description: "OK" }, ...errors(401, 429) },
         },
       },

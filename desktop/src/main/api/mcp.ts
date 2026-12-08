@@ -501,7 +501,8 @@ function statusText(st: ReturnType<ApiService["status"]>): string {
       const weekly = q.weekly_used_percent === null ? "quota not read yet" : `weekly ${q.weekly_used_percent}% used${q.weekly_resets_label ? ` (resets ${q.weekly_resets_label})` : ""}`;
       const extra = q.additional_remaining_label ? `, additional ${q.additional_remaining_label}` : "";
       const wait = a.waiting_until ? `, waiting until ${a.waiting_until}` : "";
-      return `${a.alias}: ${a.group}${wait}, ${weekly}${extra}${q.stale ? " [stale]" : ""}`;
+      const exhausted = a.quota_exhausted ? `, QUOTA EXHAUSTED${a.quota_source ? ` (reported by ${a.quota_source === "muse" ? "Muse in a session reply" : "the Usage snapshot"})` : ""}` : "";
+      return `${a.alias}: ${a.group}${exhausted}${wait}, ${weekly}${extra}${q.stale ? " [stale]" : ""}`;
     })
     .join("; ");
   return `Muse4AI ${st.version}. Capabilities: ${caps}. Accounts: ${st.accounts.ready} ready, ${st.accounts.busy} busy, ${st.accounts.waiting} waiting, ${st.accounts.needs_user} need the user, ${st.accounts.paused} paused.${quota ? ` Quota as Muse shows it (not exact token counts): ${quota}.` : ""} This key (${st.key.name}, ${st.key.scope}): ${st.key.unfinished_jobs} unfinished job(s).`;
