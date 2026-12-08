@@ -74,7 +74,8 @@ describe("Muse adapter helpers", () => {
   it("builds a distinct instruction for each of the four verified flows", () => {
     const msgs = [buildMessage("image", "text", "x"), buildMessage("image", "reference", "x"), buildMessage("video", "text", "x"), buildMessage("video", "reference", "x")];
     expect(new Set(msgs).size).toBe(4);
-    for (const m of msgs) expect(m.endsWith("x")).toBe(true);
+    // Round 6: the prompt rides in the JSON task sheet; the message ends with the manifest requirement.
+    for (const m of msgs) expect(m).toContain('"prompt":"x"');
   });
 });
 

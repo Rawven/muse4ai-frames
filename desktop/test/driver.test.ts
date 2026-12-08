@@ -66,7 +66,9 @@ function fakePage(scene: Scene) {
       if (code.includes("data-hatch-shell-hydration-state") && code.includes("hasTextarea")) return r({ ready: scene.ready ?? true, login: !!scene.login, loginText: "", hasBody: true, hasTextarea: true });
       if (code.includes("data-muse4ai-send")) return r(scene.send ?? "ready");
       if (code.includes("HTMLTextAreaElement.prototype")) {
-        value = JSON.parse(code.slice(code.lastIndexOf(",") + 1, -1));
+        // The message is the last argument, a JSON string literal at the very end of the script. Parse that
+        // trailing literal (round 6 messages carry a JSON task sheet — a naive last-comma split breaks on it).
+        value = JSON.parse(/("(?:[^"\\]|\\.)*")\)$/.exec(code)?.[1] ?? '""');
         return r(true);
       }
       if (code.includes(".value || \"\"")) return r(value);

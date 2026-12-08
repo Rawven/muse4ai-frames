@@ -216,7 +216,9 @@ describe("Build 2.0 — chat over the direct channel (R81–R85, R93–R95)", ()
     await until(() => settled(edit));
     expect(job(h, edit)).toMatchObject({ state: "completed", execPath: "http" });
     const sentEdit = h.gwCfg(a).sent!.at(-1)!;
-    expect(sentEdit.prompt).toBe("Edit the attached image: đổi nền sang đỏ");
+    // Round 6: the lead sentence still names the edit; the prompt also rides in the JSON task sheet.
+    expect(sentEdit.prompt).toContain("Edit the attached image: đổi nền sang đỏ");
+    expect(sentEdit.prompt).toContain('"prompt":"đổi nền sang đỏ"');
     expect(sentEdit.items[0]).toMatchObject({ type: "image" });
     expect(h.repo.assetsForJob(edit)[0]).toMatchObject({ kind: "image" });
 

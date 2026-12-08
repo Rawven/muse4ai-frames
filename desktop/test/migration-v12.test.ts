@@ -39,7 +39,11 @@ describe("store schema 11 → 12", () => {
     const cols = (v12.db.prepare("PRAGMA table_info(jobs)").all() as { name: string }[]).map((c) => c.name);
     expect(cols).toContain("characters");
     expect(cols).toContain("pov_lock");
-    const repo = new Repo(v12.db);
+    v12.db.close();
+    // Repo reads/writes run on the current schema (the current Repo names every column it knows, including
+    // ones later migrations added) — the rows seeded at v11 migrate up with the store.
+    const cur = openDatabase(sqlite, file, backups);
+    const repo = new Repo(cur.db);
     // Rows written by the old build read back with no characters and no POV lock.
     expect(repo.getJob("j1")).toMatchObject({ mode: "reference", characters: null, povLock: false });
     expect(repo.getJob("j2")).toMatchObject({ mode: "text", characters: null, povLock: false });
@@ -59,7 +63,7 @@ describe("store schema 11 → 12", () => {
       now: 5,
     });
     expect(repo.getJob(made.id)).toMatchObject({ characters: [{ name: "阿哲", referenceId: "r9", appearance: null }], povLock: true });
-    v12.db.close();
+    cur.db.close();
   });
 
   it("a build that only knows v11 refuses the v12 store", () => {

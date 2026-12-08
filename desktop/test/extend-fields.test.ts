@@ -11,9 +11,10 @@ import { job, makeHarness, seedAccounts, settle as settleH, textJob, type Harnes
 import { makeApi, type ApiRig } from "./apiHelpers";
 
 // Extend chains carry the caller's standing demands (API `characters` / `pov_lock` / `execution_path` on
-// extend): the chain stores them, every step job copies them, and the step message names the cast and the POV
-// discipline in the same words as a generate job. An extend send is one text with NO attachments, so a pictured
-// character is named by words alone — the text never claims an attachment that is not sent. `execution_path` is
+// extend): the chain stores them, every step job copies them, and the step message carries the cast and the
+// POV discipline in its JSON task sheet (round 6 — the same sheet a generate job sends), in words only: an
+// extend send is one text with NO attachments, so a pictured character is named by words alone — the sheet
+// never claims an attachment that is not sent. `execution_path` is
 // a guard: a step is pinned to the path that made its source, so a demand for the other path is refused at
 // creation instead of silently rerouting.
 
@@ -40,11 +41,15 @@ async function addRef(hh: Harness, file: string): Promise<Ref> {
 const PLAIN = buildMuseExtendMessage("sandbox://workspace/user/files/v.mp4", "directive", "đi tiếp về phía cửa");
 
 describe("extend fields — step message rendering", () => {
-  it("without the fields the message is byte-identical to the pre-field template", () => {
+  it("without the fields the message is the lead paragraph plus a bare task sheet (round 6: the JSON sheet replaced the prose template)", () => {
     expect(buildMuseExtendMessage("sandbox://workspace/user/files/v.mp4", "directive", "đi tiếp về phía cửa", {})).toBe(PLAIN);
     expect(buildMuseExtendMessage("sandbox://workspace/user/files/v.mp4", "directive", "đi tiếp về phía cửa", { characters: null, povLock: false })).toBe(PLAIN);
     expect(buildMuseExtendMessage("sandbox://workspace/user/files/v.mp4", "directive", "đi tiếp về phía cửa", { characters: [], povLock: null })).toBe(PLAIN);
-    expect(PLAIN).toContain("Next scene instruction: đi tiếp về phía cửa");
+    expect(PLAIN).toContain('"operation":"extend"');
+    expect(PLAIN).toContain('"prompt":"đi tiếp về phía cửa"');
+    expect(PLAIN).toContain('"tool_route":"builtin"');
+    expect(PLAIN).not.toContain("characters");
+    expect(PLAIN).not.toContain("pov_lock");
     expect(PLAIN).not.toContain("Point-of-view lock");
   });
 
@@ -52,7 +57,9 @@ describe("extend fields — step message rendering", () => {
     const msg = buildMuseExtendMessage("sandbox://workspace/user/files/v.mp4", "directive", "đi tiếp", {
       characters: [{ name: "阿哲", referenceId: "r9", appearance: "露脸时必须是这张脸" }],
     });
-    expect(msg).toContain(" 阿哲: 露脸时必须是这张脸.");
+    expect(msg).toContain('"name":"阿哲"');
+    expect(msg).toContain('"appearance":"露脸时必须是这张脸"');
+    expect(msg).not.toContain('"attachment"');
     expect(msg).not.toContain("Attached image");
   });
 
@@ -64,21 +71,24 @@ describe("extend fields — step message rendering", () => {
       ],
       povLock: true,
     });
-    expect(msg).toContain(" 阿哲: whenever this character appears on screen it must be this exact person");
-    expect(msg).toContain(" 小柯: 只闻其声，永不入画。");
-    expect(msg).toContain(" Point-of-view lock: the camera is the protagonist's eyes");
-    // Cast and POV come before the scene instruction, like the generate templates put them before the prompt.
-    expect(msg.indexOf("小柯")).toBeLessThan(msg.length);
+    expect(msg).toContain('"name":"阿哲"');
+    expect(msg).toContain("whenever this character appears on screen it must be this exact person");
+    expect(msg).toContain('"appearance":"只闻其声，永不入画。"');
+    expect(msg).toContain('"pov_lock":true');
     expect(msg).not.toContain("Next scene instruction");
   });
 
-  it("cast and POV render before the directive sentence", () => {
+  it("the task sheet carries cast, POV and the directive as one JSON payload after the lead paragraph", () => {
     const msg = buildMuseExtendMessage("sandbox://workspace/user/files/v.mp4", "directive", "mở cửa", {
       characters: [{ name: "小柯", referenceId: null, appearance: "只闻其声，永不入画。" }],
       povLock: true,
     });
-    expect(msg.indexOf("小柯")).toBeLessThan(msg.indexOf("Point-of-view lock"));
-    expect(msg.indexOf("Point-of-view lock")).toBeLessThan(msg.indexOf("Next scene instruction: mở cửa"));
+    expect(msg.indexOf("Extend the exact video")).toBe(0);
+    expect(msg.indexOf("```muse4ai-task")).toBeGreaterThan(0);
+    const sheet = JSON.parse(/```muse4ai-task\n([\s\S]*?)\n```/.exec(msg)![1]);
+    expect(sheet.characters).toEqual([{ name: "小柯", appearance: "只闻其声，永不入画。" }]);
+    expect(sheet.pov_lock).toBe(true);
+    expect(sheet.prompt).toBe("mở cửa");
   });
 });
 
@@ -139,7 +149,7 @@ async function httpVideo() {
 }
 
 describe("extend fields — chain storage, step inheritance, guard", () => {
-  it("the chain stores the demands, the step job copies them, and the sent step text names cast + POV in words", async () => {
+  it("the chain stores the demands, the step job copies them, and the sent step text carries cast + POV in its task sheet", async () => {
     const { a, asset } = await httpVideo();
     const face = await addRef(h, "coffee.jpg");
     const { chain } = h.coord.startExtend({
@@ -168,11 +178,16 @@ describe("extend fields — chain storage, step inheritance, guard", () => {
     const sent = h.gwCfg(a).sent!;
     expect(sent).toHaveLength(2);
     const stepText = sent[1].prompt;
-    expect(stepText).toContain(" 阿哲: 露脸时必须是这张脸.");
-    expect(stepText).toContain(" 小柯: 只闻其声，永不入画。");
-    expect(stepText).toContain(" Point-of-view lock: the camera is the protagonist's eyes");
+    // Round 6: cast + POV ride in the step's JSON task sheet (words only — no `attachment` field, since an
+    // extend send attaches nothing), and the directive is the sheet's prompt.
+    expect(stepText).toContain('"name":"阿哲"');
+    expect(stepText).toContain('"appearance":"露脸时必须是这张脸"');
+    expect(stepText).toContain('"name":"小柯"');
+    expect(stepText).toContain('"appearance":"只闻其声，永不入画。"');
+    expect(stepText).toContain('"pov_lock":true');
+    expect(stepText).toContain('"prompt":"đi tiếp về phía cửa"');
+    expect(stepText).not.toContain('"attachment"');
     expect(stepText).not.toContain("Attached image");
-    expect(stepText.indexOf("Point-of-view lock")).toBeLessThan(stepText.indexOf("Next scene instruction: đi tiếp về phía cửa"));
   });
 
   it("a chain without the fields sends the plain template, byte for byte", async () => {
