@@ -363,7 +363,19 @@ async function boot(): Promise<void> {
   let coordRef: Coordinator | null = null;
   /** Build 4.0 — the employee and task services, made after the coordinator that asks about them. */
   let staff: Staff | null = null;
-  const media = new MediaStore({ libraryDir: () => coordRef?.settings().libraryDir ?? paths.defaultLibrary, thumbsDir: paths.thumbs, refsDir: paths.refs, probe: probe.probe });
+  const media = new MediaStore({
+    libraryDir: () => coordRef?.settings().libraryDir ?? paths.defaultLibrary,
+    thumbsDir: paths.thumbs,
+    refsDir: paths.refs,
+    probe: probe.probe,
+    // Oversized reference stills are re-encoded at import (same dimensions, JPEG) so they fit the HTTP inline
+    // size instead of being forced onto the UI path; an undecodable buffer keeps the original bytes.
+    reencodeImage: (bytes, quality) => {
+      const img = nativeImage.createFromBuffer(Buffer.from(bytes));
+      if (img.isEmpty()) return Promise.resolve(null);
+      return Promise.resolve(new Uint8Array(img.toJPEG(quality)));
+    },
+  });
 
   // ---------- accounts / adapters
   const accounts = new AccountManager({

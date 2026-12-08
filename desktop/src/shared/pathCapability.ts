@@ -58,6 +58,9 @@ export const PATH_CAPABILITIES: Record<ExecPath, Record<PathCapKey, boolean>> = 
  * videos up to 2 MiB go inline, bigger ones through the workspace upload (gateway/upload.ts; 20 MiB CSV proven, the
  * upload does not depend on the content type). Images always go inline like Muse's web app, so they stay within one
  * request (2.5 MiB inline proven). Live 01/11 evidence: docs/build-2.0/evidence/phase-9/attachments-2026-11-01.md.
+ * Reference images rarely reach this check oversized: import re-encodes a bigger still to a same-dimensions JPEG at
+ * or under the image size (main/media.ts importReference), because the value guards Muse's ~4 MiB per-request wire
+ * limit (base64 inflates an inline image by a third), not an arbitrary local quota.
  */
 export const HTTP_ATTACH_PROVEN_BYTES = { document: 20 * 1024 * 1024, image: 2 * 1024 * 1024, video: 20 * 1024 * 1024 } as const;
 

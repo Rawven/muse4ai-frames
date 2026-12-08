@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { chatRelParts, libraryRelParts } from "../shared/naming";
 import { checkDocument, DOCUMENT_EXT, extOf, outputExt, sanitizeFilename, ZONE_IDENTIFIER } from "../shared/chat";
+import { HTTP_ATTACH_PROVEN_BYTES } from "../shared/pathCapability";
 import type { JobKind } from "../shared/types";
 import { MIME_EXT, sniffImageMime, sniffMediaMime, validateReference, validateVideoReference } from "../shared/validate";
 
@@ -17,6 +18,16 @@ export interface ProbeResult {
 
 /** Decodes a file with the real media engine (hidden Chromium window in the app; fake in tests). Throws if not decodable. */
 export type MediaProbe = (filePath: string, mime: string) => Promise<ProbeResult>;
+
+/** JPEG qualities tried, in order, when shrinking an oversized reference image (dimensions never change). */
+export const REENCODE_QUALITIES = [92, 85, 78, 70, 62] as const;
+
+/**
+ * Re-encodes image bytes as a JPEG of the given quality, dimensions unchanged; null when the bytes cannot be
+ * decoded. Injected: Electron's nativeImage in the app, a fake in tests. Only a re-encode that lands at or under
+ * the HTTP inline size is adopted (see importReference) — anything else keeps the original bytes untouched.
+ */
+export type ImageReencoder = (bytes: Uint8Array, quality: number) => Promise<Uint8Array | null>;
 
 export class InvalidMediaError extends Error {}
 
@@ -44,6 +55,8 @@ export class MediaStore {
       thumbsDir: string;
       refsDir: string;
       probe: MediaProbe;
+      /** Optional: shrinks oversized reference images at import (see ImageReencoder). Absent in tests that do not opt in. */
+      reencodeImage?: ImageReencoder;
     },
   ) {}
 
@@ -226,8 +239,27 @@ export class MediaStore {
   }
 
   /** R10 — copy reference into app staging by hash; never send arbitrary paths/URLs. */
-  async importReference(bytes: Uint8Array): Promise<{ sha256: string; path: string; mime: string; width: number; height: number; bytes: number; durationMs: number | null }> {
-    const mime = sniffMediaMime(bytes) ?? "application/octet-stream";
+  async importReference(input: Uint8Array): Promise<{ sha256: string; path: string; mime: string; width: number; height: number; bytes: number; durationMs: number | null; reencoded: boolean }> {
+    let bytes = input;
+    let mime = sniffMediaMime(bytes) ?? "application/octet-stream";
+    let reencoded = false;
+    // A still image over the HTTP inline size (pathCapability) would be forced onto the UI path even though the
+    // channel could carry it — Muse's per-request wire limit (~4 MiB, upload.ts) is what the inline size guards,
+    // and a same-dimensions JPEG re-encode lands a photographic PNG/WebP far under it. Shrink at the door, so the
+    // stored reference is the one every later step (scheduler, sender, bridge schema) already accepts. A re-encode
+    // that cannot reach the inline size is not adopted: the original bytes stay untouched for the UI path.
+    if (mime.startsWith("image/") && bytes.length > HTTP_ATTACH_PROVEN_BYTES.image && this.opts.reencodeImage) {
+      for (const q of REENCODE_QUALITIES) {
+        const out = await this.opts.reencodeImage(input, q).catch(() => null);
+        if (!out || out.length >= input.length || sniffMediaMime(out) !== "image/jpeg") continue;
+        if (out.length <= HTTP_ATTACH_PROVEN_BYTES.image) {
+          bytes = out;
+          mime = "image/jpeg";
+          reencoded = true;
+          break;
+        }
+      }
+    }
     const isVideo = mime === "video/mp4";
     const pre = isVideo ? validateVideoReference({ mime, bytes: bytes.length, width: 1, height: 1, durationMs: 1 }) : validateReference({ mime, bytes: bytes.length, width: 1, height: 1 });
     if (!pre.ok) throw new InvalidMediaError(pre.reason);
@@ -249,7 +281,7 @@ export class MediaStore {
       if (created) fs.rmSync(file, { force: true });
       throw new InvalidMediaError(v.reason);
     }
-    return { sha256, path: file, ...meta };
+    return { sha256, path: file, ...meta, reencoded };
   }
 }
 
