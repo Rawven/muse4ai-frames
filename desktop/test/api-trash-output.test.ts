@@ -354,9 +354,9 @@ describe("AC-CLN-09 everything an agent reads about it agrees with the app", () 
     expect(tools).toContain("| `muse_delete_output` |");
     expect(tools).toContain("| `DELETE /v1/assets/{id}` |");
     const guide = fs.readFileSync(path.join(root, "content/docs/agents.ts"), "utf8");
-    expect(guide.match(/FACTS\.mcpTools\[8\]/g)).toHaveLength(2); // English and Vietnamese
+    expect(guide.match(/FACTS\.mcpTools\[9\]/g)).toHaveLength(2); // English and Vietnamese
     expect(guide.match(/DELETE \/assets\/\{id\}/g)).toHaveLength(2);
-    expect(FACTS.mcpTools[8]).toBe("muse_delete_output");
+    expect(FACTS.mcpTools[9]).toBe("muse_delete_output");
 
     expect(SCOPE_LABEL.generate).toContain("Thùng rác");
     expect(CATALOG[SCOPE_LABEL.generate]).toMatch(/trash/);

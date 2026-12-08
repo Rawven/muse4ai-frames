@@ -32,6 +32,7 @@ export const FACTS = {
     "muse_get_job",
     "muse_list_jobs",
     "muse_cancel_job",
+    "muse_approve_job",
     "muse_extend_video",
     "muse_get_extend",
     "muse_delete_output",
