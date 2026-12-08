@@ -66,6 +66,7 @@ export default {
   "Vibes chỉ tạo video — dùng kind \"video\" hoặc bỏ site": "Vibes only generates videos — use kind \"video\" or omit site",
   "Tạo trên Vibes chưa được bật trên phiên bản Muse4AI này (xem /v1/status → capabilities)": "Generation on Vibes is not enabled in this version of Muse4AI (see /v1/status → capabilities)",
   "Kiểu tạo này đang khoá trên Muse4AI (xem /v1/status → capabilities)": "This generation type is disabled in Muse4AI (see /v1/status → capabilities)",
+  "Tất cả tài khoản Muse đều đã hết hạn mức — chờ hạn mức đặt lại rồi gửi tiếp": "Every Muse account has run out of quota — wait for the limit to reset, then submit again",
   "Không có ảnh tham chiếu này — tải lên lại qua POST /v1/references": "Reference image not found — upload it again via POST /v1/references",
   "không tồn tại": "does not exist",
   "Tối đa {CHAT_ATTACH_MAX} tệp đính kèm": "Maximum {CHAT_ATTACH_MAX} {CHAT_ATTACH_MAX|attachment|attachments}",

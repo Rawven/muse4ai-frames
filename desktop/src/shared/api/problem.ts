@@ -16,6 +16,7 @@ export type ApiErrorCode =
   | "idempotency_conflict"
   | "rate_limited"
   | "queue_full"
+  | "quota_exhausted"
   | "too_many_waits"
   | "job_not_cancellable"
   | "job_not_reviewable"
@@ -53,6 +54,7 @@ const TITLES: Record<ApiErrorCode, string> = {
   idempotency_conflict: "Idempotency key reused with a different request",
   rate_limited: "Rate limited",
   queue_full: "Too many unfinished jobs",
+  quota_exhausted: "Quota exhausted on every account",
   too_many_waits: "Too many concurrent waits",
   job_not_cancellable: "Job cannot be cancelled",
   job_not_reviewable: "Job is not waiting for review",

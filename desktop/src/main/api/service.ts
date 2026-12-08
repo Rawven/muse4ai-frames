@@ -24,6 +24,7 @@ import type { AccountExecution } from "../../shared/execution";
 import { capKey } from "../../shared/scheduler";
 import { vibesStatus } from "../../shared/vibes";
 import { quotaView } from "../../shared/quota";
+import { isExpiredTimedState } from "../../shared/accountMachine";
 import { downloadSignature, fingerprint, verifyDownloadSignature } from "../../shared/api/signing";
 import { REF_MIMES } from "../../shared/constants";
 import { TERMINAL } from "../../shared/jobMachine";
@@ -231,6 +232,20 @@ export class ApiService {
     const caps = enabledCapabilities(accounts, this.d.coord.verified());
     if (!caps[capKey(n.kind, n.mode, site)]) {
       throw new ApiError(400, "capability_unavailable", site === "vibes" ? "Tạo trên Vibes chưa được bật trên phiên bản Muse4AI này (xem /v1/status → capabilities)" : "Kiểu tạo này đang khoá trên Muse4AI (xem /v1/status → capabilities)");
+    }
+    // Every account that could take this job is blocked by a confirmed quota limit: refuse at once with a
+    // machine-readable 429 instead of accepting work that can only wait (and burn attempts later). One account
+    // not blocked is enough to accept — "auto" allocation already never sends to a blocked account; a job
+    // pinned to a blocked account is refused only when that account is the caller's whole candidate set.
+    if (site === "muse") {
+      const now = this.d.now();
+      const candidates = accountPref !== "auto" ? accounts.filter((a) => a.id === accountPref) : accounts;
+      const blocked = candidates.filter((a) => a.state === "limit_reached" && !isExpiredTimedState(a, now));
+      if (candidates.length > 0 && blocked.length === candidates.length) {
+        const lifts = blocked.map((a) => a.stateUntil).filter((t): t is number => typeof t === "number" && t > now);
+        const retryAfterS = lifts.length ? Math.max(1, Math.ceil((Math.min(...lifts) - now) / 1000)) : 3600;
+        throw new ApiError(429, "quota_exhausted", "Tất cả tài khoản Muse đều đã hết hạn mức — chờ hạn mức đặt lại rồi gửi tiếp", { retryAfterS });
+      }
     }
     let refIds: string[] = [];
     const missing = (path: string) => new ApiError(400, "invalid_request", "Không có ảnh tham chiếu này — tải lên lại qua POST /v1/references", { errors: [{ path, message: "không tồn tại" }] });
