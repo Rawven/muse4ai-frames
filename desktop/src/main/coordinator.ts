@@ -224,6 +224,8 @@ export class Coordinator {
   /** R75: “Tất cả tài khoản Muse đã hết hạn mức” is shown once until an account works again. */
   private allQuotaNotified = false;
   private stopped = false;
+  /** Fail-closed startup mode: leave every stored job untouched until an explicit opt-out at launch. */
+  private queueStartupHeld = false;
   engineExtra: Pick<EngineStatus, "gpuCompositing" | "osTransparency" | "osReducedMotion"> = { gpuCompositing: true, osTransparency: true, osReducedMotion: false };
   windowVisible = () => true;
 
@@ -299,15 +301,16 @@ export class Coordinator {
    * `deferSessionChecks`: the app shell calls revalidateSessions() itself once the window has drawn its first frame,
    * so the account pages (one Chromium renderer each) do not compete with the first paint.
    */
-  async init(opts: { deferSessionChecks?: boolean } = {}): Promise<void> {
-    this.recover();
+  async init(opts: { deferSessionChecks?: boolean; holdQueueOnStartup?: boolean } = {}): Promise<void> {
+    this.queueStartupHeld = opts.holdQueueOnStartup ?? false;
+    if (!this.queueStartupHeld) this.recover();
     await this.refreshDisk();
     if (this.d.timers !== false) {
-      this.tickTimer = setInterval(() => void this.tick(), 1000);
+      if (!this.queueStartupHeld) this.tickTimer = setInterval(() => void this.tick(), 1000);
       this.diskTimer = setInterval(() => void this.refreshDisk(), 60_000);
     }
-    if (!opts.deferSessionChecks) this.revalidateSessions();
-    this.requestSchedule();
+    if (!opts.deferSessionChecks && !this.queueStartupHeld) this.revalidateSessions();
+    if (!this.queueStartupHeld) this.requestSchedule();
   }
 
   private sessionsRevalidated = false;
@@ -317,7 +320,7 @@ export class Coordinator {
   }
   /** Re-validate sessions of accounts that were active before restart; Vibes only where it was ever ready (R42). Once per run. */
   revalidateSessions(): void {
-    if (this.sessionsRevalidated || this.stopped) return;
+    if (this.sessionsRevalidated || this.stopped || this.queueStartupHeld) return;
     this.sessionsRevalidated = true;
     this.firstFrameAt ??= this.now();
     void this.recoverHttpSources().catch(() => undefined);
@@ -335,7 +338,7 @@ export class Coordinator {
    * read (HttpJobRunner.findOldSources), so they can be extended. Accounts with nothing to recover open no channel.
    */
   async recoverHttpSources(): Promise<number> {
-    if (this.httpSourcesRecovered || this.stopped || !this.d.channelFor || !this.settings().bridgeHttpEnabled) return 0;
+    if (this.httpSourcesRecovered || this.stopped || this.queueStartupHeld || !this.d.channelFor || !this.settings().bridgeHttpEnabled) return 0;
     this.httpSourcesRecovered = true;
     let recovered = 0;
     for (const a of this.repo.listAccounts()) {
@@ -391,6 +394,7 @@ export class Coordinator {
 
   /** F10 / R12 — restore queue and leases from the local store before accepting input. */
   recover(): void {
+    if (this.queueStartupHeld) return;
     const now = this.now();
     let recovered = 0;
     // Steps of the previous run that never ended would show “Đang chạy” forever; the jobs themselves are reconciled below.
@@ -735,7 +739,7 @@ export class Coordinator {
 
   // ======================================================== scheduling
   requestSchedule(): void {
-    if (this.stopped || this.schedTimer) return;
+    if (this.stopped || this.queueStartupHeld || this.schedTimer) return;
     this.schedTimer = setTimeout(() => {
       this.schedTimer = null;
       this.runScheduler();
@@ -744,7 +748,7 @@ export class Coordinator {
 
   /** One scheduler pass (also callable directly from tests). */
   runScheduler(): void {
-    if (this.stopped) return;
+    if (this.stopped || this.queueStartupHeld) return;
     const s = this.settings();
     const proxies = new Map(this.repo.listProxies().map((p) => [p.id, p]));
     const accounts = this.repo.listAccounts();
@@ -905,7 +909,7 @@ export class Coordinator {
 
   /** Timers: retry_wait due, timed account states, daily counters. */
   async tick(): Promise<void> {
-    if (this.stopped) return;
+    if (this.stopped || this.queueStartupHeld) return;
     const now = this.now();
     // R102: a proxy change whose “Dừng chờ” question was never answered stops holding the account.
     for (const [id, l] of this.leases) if (l.kind === "proxy" && l.until !== undefined && l.until <= now) this.cancelProxyChange(id);

@@ -42,6 +42,7 @@ import { handleProtocols, registerSchemes } from "./protocols";
 import { defaultSettings, Repo } from "./repo";
 import { Services } from "./services";
 import { Vault } from "./vault";
+import { shouldHoldQueueOnStartup } from "./startupGuard";
 import { autostartEntry, LINUX_DESKTOP_FILE, linuxLaunchTarget, secretBackend, secretsEncrypted } from "../shared/platform";
 import { toastId } from "./toastId";
 import { buildToastXml, launchArgument, resolveNoticeRoute, routeFromActivation, routeFromArgv, runFromActivation, TOAST_ACTIVATOR_CLSID } from "./toast";
@@ -55,6 +56,7 @@ import { SITE_URL } from "@content/site";
 
 const AUMID = "vn.musestudio.app";
 const TEST = process.env.MUSE4AI_TEST === "1";
+const HOLD_QUEUE_ON_STARTUP = shouldHoldQueueOnStartup();
 // Isolated Windows lab only: a debugging port carried by the environment, so a copy the installer reopens after an
 // in-app update (no command-line flags) can still be inspected. Loopback only; ignored outside test mode.
 const TEST_CDP = TEST ? /^\d{4,5}$/.exec(process.env.MUSE4AI_TEST_CDP ?? "")?.[0] : undefined;
@@ -1052,9 +1054,13 @@ async function boot(): Promise<void> {
   const startLocale = resolveStartLocale(coord.hasStoredSetting("language") ? coord.settings().language : null, bootFileLocale);
   if (startLocale.persist) coord.setSetting("language", startLocale.locale);
   applyLocale(startLocale.locale);
-  await coord.init({ deferSessionChecks: true });
-  employees.recover();
-  tasks.recover();
+  await coord.init({ deferSessionChecks: true, holdQueueOnStartup: HOLD_QUEUE_ON_STARTUP });
+  if (HOLD_QUEUE_ON_STARTUP) {
+    logger.log("warn", "recovery", "startup queue hold enabled; stored jobs left untouched", { override: "MUSE4AI_HOLD_QUEUE_ON_STARTUP=0" });
+  } else {
+    employees.recover();
+    tasks.recover();
+  }
   mark("queue");
   setTimeout(() => afterFirstFrame("timer"), AFTER_FIRST_FRAME_MS);
   try {
