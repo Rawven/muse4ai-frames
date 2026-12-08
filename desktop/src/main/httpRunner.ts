@@ -294,7 +294,7 @@ export class HttpJobRunner {
   /** The exact text this job sends (and reconcile/tracking match on): the extend template for an extend step. */
   private text(job: JobRow, accountId: string): string {
     if (job.operation !== "extend") return sentText(job, this.refMedia(job));
-    return buildMuseExtendMessage(this.extendSource(job, accountId).output, job.extendMode ?? "auto", job.directive);
+    return buildMuseExtendMessage(this.extendSource(job, accountId).output, job.extendMode ?? "auto", job.directive, { characters: job.characters, povLock: job.povLock });
   }
 
   /** The `gw:` Muse source of an extend step's video, owned by this account; otherwise the step cannot run here. */

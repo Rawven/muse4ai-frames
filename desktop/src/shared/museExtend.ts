@@ -1,6 +1,7 @@
 import type { ExecMode } from "./execution";
+import { characterBlock, povBlock, wordsOnlyDirectives } from "./messageText";
 import { anyPathSupports, jobNeeds } from "./pathCapability";
-import type { Account, Asset, ChainPlan, ExtendInfo } from "./types";
+import type { Account, Asset, ChainPlan, ExtendInfo, JobCharacter } from "./types";
 import { nextChainStep, validateExtend, type ChainDecision } from "./vibes";
 
 /** Spec rev7 R55/R58: these are app guardrails, not provider quotas. */
@@ -76,10 +77,26 @@ export function museSandboxLocator(workspacePath: string): string | null {
   return `sandbox:/${p}`;
 }
 
-/** Main-only callers pass a validated locator. This renders text, never executes a command. */
-export function buildMuseExtendMessage(source: string, mode: "auto" | "directive", directive?: string | null): string {
+/** The standing cast/POV demands a chain carries into every step (API `characters` / `pov_lock` on extend). */
+export interface MuseExtendExtra {
+  characters?: JobCharacter[] | null;
+  povLock?: boolean | null;
+}
+
+/**
+ * Main-only callers pass a validated locator. This renders text, never executes a command.
+ *
+ * A chain's character table and POV lock render into the step's message in the same words as a generate job's
+ * (shared/messageText), placed before the caller's scene instruction like the generate templates place them
+ * before the prompt. An extend send is one text with NO attachments (the source video is already in the
+ * conversation), so even a pictured character is named by words alone — the text never claims an attachment
+ * that is not sent. With neither field set the message is byte-identical to the pre-field template.
+ */
+export function buildMuseExtendMessage(source: string, mode: "auto" | "directive", directive?: string | null, extra?: MuseExtendExtra): string {
   const description = mode === "directive" ? String(directive ?? "").trim() : "";
-  return `Extend the exact video ${JSON.stringify(source)} above by about 10 seconds. Use your available workspace tools (ffmpeg if available) to extract its actual last frame. Use that frame as the first frame of the continuation. Preserve the subject, scene, camera angle, motion and audio; no scene cut. Keep the entire original video unchanged, concatenate the continuation in your workspace and return one cumulative MP4, not only the new segment.${description ? ` Next scene instruction: ${description}` : ""}`;
+  const cast = characterBlock(wordsOnlyDirectives(extra?.characters));
+  const pov = povBlock(extra?.povLock);
+  return `Extend the exact video ${JSON.stringify(source)} above by about 10 seconds. Use your available workspace tools (ffmpeg if available) to extract its actual last frame. Use that frame as the first frame of the continuation. Preserve the subject, scene, camera angle, motion and audio; no scene cut. Keep the entire original video unchanged, concatenate the continuation in your workspace and return one cumulative MP4, not only the new segment.${cast}${pov}${description ? ` Next scene instruction: ${description}` : ""}`;
 }
 
 export interface MuseTurnSnapshot {

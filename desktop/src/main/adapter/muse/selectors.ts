@@ -1,4 +1,4 @@
-import type { JobCharacter, JobKind, JobMode } from "../../../shared/types";
+import type { JobKind, JobMode } from "../../../shared/types";
 export { buildMuseExtendMessage, MUSE_EXTEND_TEMPLATE_VERSION } from "../../../shared/museExtend";
 
 // The ONLY place that knows Muse's web URLs, selectors, texts and prompt templates (AGENTS.md).
@@ -103,56 +103,11 @@ const ASPECT_ORIENTATION: Record<string, string> = {
   "2:3": "portrait",
 };
 
-/** One character as the message names them: `attachment` is the 1-based position of their picture, null = words only. */
-export interface CharacterDirective {
-  name: string;
-  appearance: string | null;
-  attachment: number | null;
-}
-
-/**
- * Resolve stored characters to message directives. Character pictures are stored AFTER the job's own references
- * (frames first, then references, then characters in array order), so a pictured character's position counts back
- * from the end of the attachment list; a character without a picture takes no attachment slot.
- */
-export function characterDirectives(characters: JobCharacter[] | null | undefined, totalAttachments: number): CharacterDirective[] {
-  if (!characters?.length) return [];
-  const pictured = characters.filter((c) => c.referenceId).length;
-  let seen = 0;
-  return characters.map((c) => {
-    if (!c.referenceId) return { name: c.name, appearance: c.appearance, attachment: null };
-    seen += 1;
-    return { name: c.name, appearance: c.appearance, attachment: totalAttachments - pictured + seen };
-  });
-}
-
-/** The rule a pictured character gets when the caller named no appearance rule of their own. */
-const DEFAULT_CHARACTER_RULE = "whenever this character appears on screen it must be this exact person — do not generate any other person in their place";
-
-/**
- * The character paragraph of a video message: every named character gets one explicit line — pictured characters
- * are bound to their attachment position, picture-less characters are a words-only rule (e.g. a voice that must
- * never appear). Like the duration and the aspect ratio this is a template-layer directive: a turn is text +
- * attachments, so naming each attachment's role is the only channel there is. Empty when no character is named,
- * so messages without characters stay byte-identical.
- */
-function characterBlock(characters: CharacterDirective[] | null | undefined): string {
-  if (!characters?.length) return "";
-  return characters
-    .map((c) => {
-      const rule = c.appearance ?? DEFAULT_CHARACTER_RULE;
-      const line = c.attachment ? `Attached image ${c.attachment} is ${c.name}: ${rule}` : `${c.name}: ${rule}`;
-      return /[.!?…。]$/.test(line) ? ` ${line}` : ` ${line}.`;
-    })
-    .join("");
-}
-
-/** The POV discipline paragraph (`pov_lock`): the camera is the protagonist's eyes, nobody steps into frame. */
-function povBlock(povLock: boolean | null | undefined): string {
-  return povLock
-    ? " Point-of-view lock: the camera is the protagonist's eyes — the protagonist's body and face must never appear in any frame, the video must never cut to a third-person view, and no other person may appear on screen."
-    : "";
-}
+// The character / POV message paragraphs live in shared/messageText: the extend template (shared/museExtend)
+// renders the same words, so a chain step states the cast exactly like a generate job. Re-exported here so the
+// adapter's import sites keep one home.
+export { characterDirectives, type CharacterDirective } from "../../../shared/messageText";
+import { characterBlock, povBlock, type CharacterDirective } from "../../../shared/messageText";
 
 /** Muse picks the mode from the message itself (no mode buttons). */
 export function buildMessage(kind: JobKind, mode: JobMode, prompt: string, referenceMedia?: "image" | "video", durationSeconds?: number | null, aspectRatio?: string | null, characters?: CharacterDirective[] | null, povLock?: boolean | null): string {

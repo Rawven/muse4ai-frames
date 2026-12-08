@@ -1,6 +1,6 @@
 import type { CapabilityKey, ErrorClass, ExtendMode, JobCharacter, JobKind, JobMode, Quota } from "../../shared/types";
 import type { AuthMeResponse } from "../../shared/vibes";
-import type { MuseCheckpoint } from "../../shared/museExtend";
+import type { MuseCheckpoint, MuseExtendExtra } from "../../shared/museExtend";
 
 // Adapter contract — spec §4.6. One adapter instance per account (its own session + proxy).
 
@@ -109,7 +109,7 @@ export interface MuseAdapter {
   dispose(): void;
   /** Optional until a driver supplies durable turn attribution; absent means gated. */
   identity?(signal?: AbortSignal): Promise<string | null>;
-  submitExtend?(source: { conversation: string; turn: string; output: string }, mode: ExtendMode, directive: string | null, hooks: SubmitHooks & { onCheckpoint: (checkpoint: MuseCheckpoint) => void }): Promise<MuseCheckpoint>;
+  submitExtend?(source: { conversation: string; turn: string; output: string }, mode: ExtendMode, directive: string | null, hooks: SubmitHooks & { onCheckpoint: (checkpoint: MuseCheckpoint) => void }, extra?: MuseExtendExtra): Promise<MuseCheckpoint>;
   observeExtend?(checkpoint: MuseCheckpoint, hooks: ObserveHooks & { onCheckpoint: (checkpoint: MuseCheckpoint) => void }): Promise<ObserveResult>;
 }
 

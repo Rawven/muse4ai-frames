@@ -1170,7 +1170,7 @@ export class Coordinator {
             this.repo.markMuseUnresolved(accountId, source.museSource?.conversation ?? "", jobId);
             job = this.setJob(jobId, "submitting", { submitIntentAt: this.now(), remoteRef: ref ?? null });
           },
-        });
+        }, { characters: job.characters, povLock: job.povLock });
         job = this.setJob(jobId, "submitted", { acceptedAt: this.now() });
       }
       if (!checkpoint) throw new AdapterError("AMBIGUOUS_SUBMIT", "Mất dấu lời nhắn Muse", { afterSend: true });

@@ -1,4 +1,4 @@
-import { attributeMuseExtend, findMuseAcceptedTurn, museHistoryShown, museSnapshotKey, museSourceIsTip, museThreadReadiness, snapshotOutputs, toTurnSnapshot, type MuseCheckpoint, type MuseItem } from "../../../shared/museExtend";
+import { attributeMuseExtend, findMuseAcceptedTurn, museHistoryShown, museSnapshotKey, museSourceIsTip, museThreadReadiness, snapshotOutputs, toTurnSnapshot, type MuseCheckpoint, type MuseExtendExtra, type MuseItem } from "../../../shared/museExtend";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { VERIFIED_CAPABILITIES } from "../../../shared/capabilities";
@@ -589,7 +589,7 @@ export class MuseDriver implements MuseAdapter {
     return this.page.eval<string | null>(js(`async (url) => { try { const r = await fetch(url, { method: "POST", credentials: "include", cache: "no-store", signal: AbortSignal.timeout(12000) }); if (!r.ok) return null; const b = await r.json(); return b.ok === true && typeof b.viewer_id === "string" ? b.viewer_id : null; } catch { return null; } }`, MUSE.identityApi), 15000);
   }
 
-  async submitExtend(source: { conversation: string; turn: string; output: string }, mode: "auto" | "directive", directive: string | null, hooks: SubmitHooks & { onCheckpoint: (c: MuseCheckpoint) => void }): Promise<MuseCheckpoint> {
+  async submitExtend(source: { conversation: string; turn: string; output: string }, mode: "auto" | "directive", directive: string | null, hooks: SubmitHooks & { onCheckpoint: (c: MuseCheckpoint) => void }, extra?: MuseExtendExtra): Promise<MuseCheckpoint> {
     if (!THREAD_PATH_RE.test(source.conversation)) throw new AdapterError("UI_CHANGED", "Nguồn hội thoại Muse không hợp lệ");
     await this.checkSession(hooks.signal);
     // Nothing is sent yet: a failure to open the thread is an ordinary pre-send error (never “after send”).
@@ -601,7 +601,7 @@ export class MuseDriver implements MuseAdapter {
     if (before.stop) throw new AdapterError("PRE_SUBMIT_TRANSIENT", "Muse vẫn đang trả lời trong hội thoại này");
     const notTip = museSourceIsTip(before, source);
     if (notTip) throw notTip.ui ? new AdapterError("UI_CHANGED", notTip.reason) : new AdapterError("UNKNOWN", notTip.reason, { definitive: true });
-    const message = buildMuseExtendMessage(source.output, mode, directive);
+    const message = buildMuseExtendMessage(source.output, mode, directive, extra);
     const checkpoint: MuseCheckpoint = {
       conversation: source.conversation,
       sourceTurn: source.turn,
