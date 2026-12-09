@@ -164,11 +164,14 @@ describe("hop 2 over the direct channel — manifest outcomes", () => {
     expect(j.errorDetails).toMatchObject({ routeViolation: true, toolRoute: "builtin", executedVia: "muse4ai" });
   });
 
-  it("a manifest quota report marks the account until the manifest's own reset", async () => {
+  it("a manifest quota report marks the account until the manifest's own reset and requeues the job (proven zero output)", async () => {
     const reset = "2026-11-02T00:00:00+07:00";
-    const { id, A } = await runVideo(() => ({ text: failManifest("quota_exhausted", { reset_at: reset }) }));
+    h = makeHarness({ gw: () => ({ reply: () => ({ text: failManifest("quota_exhausted", { reset_at: reset }) }) }) });
+    const [A] = await seedAccounts(h, ["Mây"]);
+    const [id] = h.coord.createJobs(textJob("một con mèo", { kind: "video" }));
+    await until(() => job(h, id).errorClass === "QUOTA_LIMIT");
     const j = job(h, id);
-    expect(j.state).toBe("failed");
+    expect(j.state).toBe("queued");
     expect(j.errorClass).toBe("QUOTA_LIMIT");
     expect(j.errorDetails).toMatchObject({ manifest: "ok", manifestCode: "quota_exhausted", retryAfterAt: new Date(reset).getTime() });
     expect(h.repo.getAccount(A)!.state).toBe("limit_reached");

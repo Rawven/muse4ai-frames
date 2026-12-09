@@ -51,38 +51,57 @@ describe("quota reply classification — the phrasings the classifier used to mi
 });
 
 describe("HTTP path — a limit reply is QUOTA_LIMIT, with or without a stray image attached", () => {
-  it("image instead of a video + limit text → job failed QUOTA_LIMIT, account blocked until Muse's reset", async () => {
-    h = makeHarness({
-      gw: () => ({
-        reply: () => ({
-          text: "You've hit your weekly limit. Weekly limit resets on Nov 2.",
-          files: [{ name: "still.png", mime: "image/png", bytes: fakePng(7) }],
-        }),
-      }),
+  it("image instead of a video + limit text → proven refusal: job requeued (not failed), account blocked until Muse's reset, freed account completes it", async () => {
+    h = makeHarness({ gw: () => ({}) });
+    const [A, B] = await seedAccounts(h, ["Mây", "Sương"]);
+    h.gwCfg(A).reply = () => ({
+      text: "You've hit your weekly limit. Weekly limit resets on Nov 2.",
+      files: [{ name: "still.png", mime: "image/png", bytes: fakePng(7) }],
     });
-    const [A] = await seedAccounts(h, ["Mây"]);
+    h.repo.updateAccount(B, { state: "paused" });
     const [id] = h.coord.createJobs(textJob("một con mèo chạy qua sân", { kind: "video" }));
-    await until(() => settled(id));
-    const j = job(h, id);
-    expect(j.state).toBe("failed");
-    expect(j.errorClass).toBe("QUOTA_LIMIT");
+    // The reply itself proves zero output (quota wording + the reset it names), so the job lands back in
+    // the queue with the refusal recorded instead of failing; A is blocked until Muse's reset.
+    await until(() => job(h, id).state === "queued" && job(h, id).errorClass === "QUOTA_LIMIT");
     const acc = h.repo.getAccount(A)!;
     expect(acc.state).toBe("limit_reached");
     expect(acc.quota?.limitFrom).toBe("muse");
     expect(acc.stateUntil).toBe(nov2());
+    expect((h.gwCfg(A).sent ?? []).length).toBe(1);
+    // Once another account can work, the same job runs there — no external resubmission needed.
+    h.repo.updateAccount(B, { state: "ready" });
+    await settle(h);
+    expect(job(h, id).state).toBe("completed");
+    expect(job(h, id).accountId).toBe(B);
   });
 
-  it("no files at all + a Chinese limit notice → QUOTA_LIMIT too, blocked until the named reset", async () => {
+  it("no files at all + a Chinese limit notice → QUOTA_LIMIT too, job waits in the queue, blocked until the named reset", async () => {
     h = makeHarness({
       gw: () => ({ reply: () => ({ text: "抱歉，您已达到每周使用上限，每周限额将于11月2日重置。" }) }),
     });
     const [A] = await seedAccounts(h, ["Mây"]);
     const [id] = h.coord.createJobs(textJob("một con mèo chạy qua sân", { kind: "video" }));
-    await until(() => settled(id));
-    expect(job(h, id).errorClass).toBe("QUOTA_LIMIT");
+    await until(() => job(h, id).errorClass === "QUOTA_LIMIT");
+    expect(job(h, id).state).toBe("queued");
     const acc = h.repo.getAccount(A)!;
     expect(acc.state).toBe("limit_reached");
     expect(acc.stateUntil).toBe(nov2());
+  });
+
+  it("both accounts answer with a limit → the job waits in the queue (never failed, one send per account)", async () => {
+    h = makeHarness({ gw: () => ({}) });
+    const [A, B] = await seedAccounts(h, ["Mây", "Sương"]);
+    const limit = () => ({ text: "You've hit your weekly limit. Weekly limit resets on Nov 2." });
+    h.gwCfg(A).reply = limit;
+    h.gwCfg(B).reply = limit;
+    const [id] = h.coord.createJobs(textJob("một con mèo chạy qua sân", { kind: "video" }));
+    await until(() => h.repo.getAccount(A)!.state === "limit_reached" && h.repo.getAccount(B)!.state === "limit_reached");
+    await settle(h, 3);
+    const j = job(h, id);
+    expect(j.state).toBe("queued");
+    expect(j.errorClass).toBe("QUOTA_LIMIT");
+    expect((h.gwCfg(A).sent ?? []).length).toBe(1);
+    expect((h.gwCfg(B).sent ?? []).length).toBe(1);
   });
 
   it("no files + a reply with no limit signal is UNSTRUCTURED_REPLY (round 6) and the account is NOT marked", async () => {

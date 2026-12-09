@@ -81,7 +81,14 @@ describe("the ledger counts what the app produces — and calibrates on a real l
 
   it("a QUOTA_LIMIT reply calibrates the account's ledger until the reply's own reset time", async () => {
     const reset = new Date(new Date("2026-10-26T08:00:00+07:00").getTime() + 5 * H).toISOString();
-    const r = await runJob(() => ({ text: quotaManifest(reset) }));
+    h = makeHarness({ gw: () => ({ reply: () => ({ text: quotaManifest(reset) }) }) });
+    const [A] = await seedAccounts(h, ["Mây"]);
+    const [id] = h.coord.createJobs(textJob("một con mèo", { kind: "video" }));
+    // The manifest's quota report is a proven zero-output refusal: the job goes back to the queue (it does
+    // not settle), and the calibration lands with the account side effects all the same.
+    await until(() => job(h, id).errorClass === "QUOTA_LIMIT");
+    const r = { id, A };
+    expect(job(h, r.id).state).toBe("queued");
     expect(job(h, r.id).errorClass).toBe("QUOTA_LIMIT");
     const est = h.repo.videoQuota(r.A, h.clock.t);
     expect(est).toMatchObject({ used: 0, remaining: 0, exhaustedUntil: new Date(reset).getTime(), nextFreeAt: new Date(reset).getTime() });

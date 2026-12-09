@@ -84,13 +84,17 @@ const TRANSITIONS: Record<JobState, JobState[]> = {
   // send fails from the queue with the reason recorded — it is never rerouted to the other path unsent.
   // held / retry_wait / needs_review → failed: only the startup discard (Coordinator.discardLeftoverJobs) takes
   // these edges — at launch nothing is running, so a leftover job ends instead of being resumed or reviewed.
+  // submitted / generating / downloading → queued: only the proven post-send QUOTA_LIMIT requeue
+  // (Coordinator.handleRunError) takes these edges — the reply itself proved the turn produced nothing, so
+  // the job waits for a ready account instead of failing; no other post-send outcome may return to the queue
+  // from these states. (downloading is where the direct channel sits while it classifies a finished turn.)
   queued: ["preparing", "held", "cancelled", "queued", "failed"],
   held: ["queued", "cancelled", "failed"],
   preparing: ["submitting", "retry_wait", "queued", "held", "cancelled", "failed"],
   submitting: ["submitted", "retry_wait", "needs_review", "failed", "queued"],
-  submitted: ["generating", "downloading", "needs_review", "failed", "cancelled"],
-  generating: ["downloading", "needs_review", "failed", "cancelled"],
-  downloading: ["completed", "download_retry", "failed", "needs_review"],
+  submitted: ["generating", "downloading", "needs_review", "failed", "cancelled", "queued"],
+  generating: ["downloading", "needs_review", "failed", "cancelled", "queued"],
+  downloading: ["completed", "download_retry", "failed", "needs_review", "queued"],
   download_retry: ["downloading", "failed", "needs_review"],
   retry_wait: ["queued", "cancelled", "held", "failed"],
   needs_review: ["downloading", "queued", "cancelled", "completed", "failed"],

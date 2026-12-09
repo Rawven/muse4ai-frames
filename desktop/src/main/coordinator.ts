@@ -1839,6 +1839,18 @@ export class Coordinator {
     const definitive = e instanceof AdapterError && !!e.detail.definitive;
     /** Round 6 — the structured failure facts the runner classified; stored with whichever outcome lands. */
     const details = e instanceof AdapterError ? e.detail.details ?? null : null;
+    /**
+     * A QUOTA_LIMIT whose own reply proves nothing was made: the structured manifest reported
+     * `quota_exhausted`, the reply text classified as quota, the reply named its reset time, or the adapter
+     * marked the refusal definitive (its contract: the turn is over, nothing was produced). The classifiers
+     * only reach QUOTA_LIMIT on a turn that ended with zero media of the wanted kind, so such a refusal is
+     * not an ambiguous submit — sending the job again cannot double-charge a generation that never happened.
+     * The job outcome below therefore returns it to the queue (the refusing account is marked limit_reached
+     * by the account side effects further down and takes no new work, so the scheduler offers the job to a ready account;
+     * while every account is blocked it simply waits in the queue). A QUOTA_LIMIT carrying none of these
+     * proofs keeps the historical landing (failed): it may have produced something.
+     */
+    const quotaProven = cls === "QUOTA_LIMIT" && (definitive || details?.manifestCode === "quota_exhausted" || details?.replyClass === "quota" || details?.retryAfterAt != null);
     // Build 2.0 R90 — Muse reported unusual activity: pause the account, stop all of its traffic, never switch paths.
     if (cls === "ANOMALY_REPORTED") {
       // Muse refused this very send: the job never started and waits for another account (R7); then pause the account.
@@ -1890,7 +1902,7 @@ export class Coordinator {
       }
     }
     // ----- job outcome
-    if (definitive) {
+    if (definitive && !quotaProven) {
       this.setJob(job, "failed", { errorClass: cls, errorMessage: message || ERROR_LABEL[cls], errorDetails: details });
       return;
     }
@@ -1899,7 +1911,18 @@ export class Coordinator {
       return;
     }
     if (sent) {
-      if (cls === "QUOTA_LIMIT") return void this.setJob(job, "failed", { errorClass: cls, errorMessage: ERROR_LABEL.QUOTA_LIMIT, errorDetails: details });
+      if (cls === "QUOTA_LIMIT") {
+        if (quotaProven) {
+          // Proven zero-output limit refusal (see quotaProven above): the job itself is fine → hand it back
+          // to the queue with the same field handling as the pre-send landing below. Bound/chain jobs keep
+          // their boundAccountId, so an extend step still waits for its own account's limit to lift.
+          this.repo.releaseConversationTurn(job.id);
+          if (job.conversationId) this.repo.reserveConversationTurn(job.conversationId, job.id); // still this job's turn
+          this.setJob(job, "queued", { accountId: null, execPath: null, errorClass: cls, errorMessage: ERROR_LABEL[cls], errorDetails: details });
+          return;
+        }
+        return void this.setJob(job, "failed", { errorClass: cls, errorMessage: ERROR_LABEL.QUOTA_LIMIT, errorDetails: details });
+      }
       if ((cls === "SESSION_EXPIRED" || cls === "CHECKPOINT" || cls === "PROXY_FAILED") && (job.remoteRef || job.remoteSessionId)) {
         // R7: wait for the account to come back, then reconcile (job stays in progress; tick() resumes it).
         const what = job.site === "vibes" && cls !== "PROXY_FAILED" ? "Vibes của tài khoản" : ACCOUNT_LABEL[cls === "PROXY_FAILED" ? "proxy_error" : cls === "CHECKPOINT" ? "checkpoint" : "needs_login"].toLowerCase();

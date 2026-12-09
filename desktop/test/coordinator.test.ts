@@ -155,6 +155,25 @@ describe("errors and recovery", () => {
     expect(h.repo.getAccount(A)!.proxyId).toBe(proxyBefore);
   });
 
+  it("post-send QUOTA_LIMIT without structured proof (bare observe error) → failed on A, never offered to B", async () => {
+    // The fake's observe error carries no classified details, so nothing proves the turn made nothing:
+    // the historical landing stands (failed, no account switch) even though A is marked limit_reached.
+    // Contrast AC-JOB-09 (pre-send quota → queue) and the proven post-send quota requeue (quota-exhausted tests).
+    h = makeHarness({ cfg: () => ({ script: [{ phase: "observe", error: "QUOTA_LIMIT" }] }) });
+    const [A, B] = await seedAccounts(h, ["Mây", "Sương"]);
+    h.repo.updateAccount(B, { state: "paused" });
+    const [id] = h.coord.createJobs(textJob());
+    await settle(h);
+    expect(job(h, id).state).toBe("failed");
+    expect(job(h, id).errorClass).toBe("QUOTA_LIMIT");
+    expect(job(h, id).accountId).toBe(A);
+    expect(h.repo.getAccount(A)!.state).toBe("limit_reached");
+    h.repo.updateAccount(B, { state: "ready" });
+    await settle(h);
+    expect(job(h, id).state).toBe("failed");
+    expect(h.adapters.get(B)?.calls.submit ?? 0).toBe(0);
+  });
+
   it("AC-ACC-07: proxy dies at A → A proxy_error, unsent job goes to B", async () => {
     h = makeHarness();
     const [A, B] = await seedAccounts(h, ["Mây", "Sương"]);
